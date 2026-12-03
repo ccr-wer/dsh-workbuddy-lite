@@ -1,0 +1,672 @@
+/**
+ * dsh-workbuddy — 浏览器端设置页（手写 ModuleLoader bundle，无构建步骤）。
+ *
+ * 主界面是「订阅账号」：扫描本机官方 CLI 的登录态，一键导入，
+ * 用 ChatGPT / Claude / Gemini 订阅额度让 dsh 对话。
+ * WorkBuddy 桌面端登录态只显示检测状态；API Key 一律交给 dsh 原生「模型」页。
+ */
+window.__ModuleLoader__.load({
+  id: 'dsh-workbuddy',
+  factory: require => {
+    const module = { exports: {} }
+    const exports = module.exports
+    const React = require('react')
+    const { createElement: h, useState, useEffect, useCallback } = React
+
+    const NS = 'settings.agentModels'
+    const inject = ['slots', 'locale']
+    // 固定绝对路径；浏览器地址栏在 /settings/... 时不能用相对 URL 反推。
+    const API = '/api/dsh-workbuddy'
+
+    const DICT = {
+      zh: {
+        nav: 'Agent 模型',
+        title: '用订阅账号接入 Agent 模型',
+        intro: '把你已经付费的 ChatGPT / Claude / Gemini 订阅接进 dsh。先在本机登录对应官方 CLI，再在这里一键导入 —— 不需要 API Key。WorkBuddy 国内/国际版默认已启用，桌面版登录态也会在这里显示。',
+        step1: '1 · 本机已登录的订阅',
+        discover: '重新扫描',
+        noCandidates: '没发现可导入的 CLI 订阅。请先登录：Codex 用 `codex login`，Claude 用 `claude login`，Gemini 用 `gemini auth login`（或直接用上面的一键登录）。',
+        import: '导入',
+        imported: '已导入',
+        notLoggedIn: '未登录',
+        invalid: '凭据异常',
+        builtin: '已启用',
+        detected: '仅检测',
+        step2: '2 · 已接入的订阅',
+        emptySubs: '还没导入订阅账号。上面扫到后点「导入」即可。',
+        models: '模型：{n} 个',
+        remove: '移除',
+        loading: '读取中…',
+        error: '加载失败：{e}',
+        staleBackend: '后端还是旧版本：请完全退出 dsh 再重新启动。只刷新设置页不会重载插件后端。',
+        okImported: '已导入 {name}',
+        okRemoved: '已移除',
+        usageTitle: '3 · 用量与额度',
+        usageHint: '能查到真实余额的平台显示数字；官方没有开放查询接口的平台会如实标注，不会编造。点击刷新重新拉取。',
+        usageRefresh: '刷新额度',
+        usageOk: '可查询',
+        usageUnavailable: '无公开接口',
+        usageNotLogin: '未登录',
+        usageError: '查询失败',
+        usageReset: '重置：{t}',
+        usageNever: '查询次数少，暂无重置数据',
+        usageEmpty: '暂无可展示的额度',
+        oauthLoginBtn: '一键登录',
+        oauthLoginOpen: '打开授权页',
+        oauthLoginStarted: '已生成授权链接：点链接在浏览器完成登录，成功后这里自动导入（不需要安装官方 CLI）。',
+        oauthLoginWaiting: '等待浏览器授权中…（5 分钟内有效）',
+        oauthLoginManual: 'Claude 是粘贴模式：在浏览器完成授权后，页面会显示一串授权码（形如 xxx#yyy），把整串粘贴到下面提交。',
+        oauthLoginPastePh: '粘贴授权码（xxx#yyy 或完整回调链接）',
+        oauthLoginSubmit: '提交授权码',
+        oauthLoginDone: '{name} 登录成功，已自动导入订阅',
+        wbLoginBtn: '登录',
+        wbLoginOpen: '打开登录页',
+        wbLoginStarted: '已生成登录链接：点链接在浏览器完成 WorkBuddy 授权，成功后这里自动完成。',
+        wbLoginWaiting: '等待浏览器授权中…（5 分钟内有效）',
+        wbLoginDone: '{name} 登录成功',
+        note: '提示',
+        reload: '若模型选择器没刷新，重开当前会话即可。',
+        apiKeyHint: 'API Key 配置请用 dsh 原生「模型」页，这里不再重复提供。',
+        cardAccounts: '账号',
+        cardModels: '模型',
+        cardCredits: '剩余积分',
+        addAccount: '添加账号',
+        upgrade: '续费',
+        renew: '续期',
+        renewToken: '刷新令牌',
+        refreshBalance: '刷新余额',
+        claimAll: '一键领取',
+        connected: '已接入',
+        notConnected: '未接入',
+        foldAccounts: '账号',
+        foldModels: '模型',
+        logout: '登出',
+        signedInAs: '启用：{t}',
+        expires: '到期：{t}',
+        claimClaimed: '已领取 +{n}',
+        claimDone: '今日已领 {n}',
+        claimInactive: '暂无可参加的签到活动',
+        claimIneligible: '不符合领取条件：{m}',
+        claimFailed: '领取失败：{m}',
+        renewOk: '续期成功，令牌已更新',
+        renewFail: '续期失败：{m}',
+        creditHint: '国内版走 CodeBuddy 同一端点（DeepSeek · Kimi · GLM 免费线，每日积分）；国际版独立账号与积分体系。登录后点「刷新余额」查询，「一键领取」领当日积分，「续期」刷新登录令牌。',
+        hintCn: 'CodeBuddy 同一端点：DeepSeek · Kimi · GLM 免费线，每日积分',
+        hintGl: '国际版端点：独立账号与积分体系',
+        modelsLoadFail: '模型列表加载失败：{m}',
+        noModels: '还没有可用模型（可能未登录或目录加载失败）',
+      },
+      en: {
+        nav: 'Agent models',
+        title: 'Connect Agent models with subscriptions',
+        intro: 'Bring your paid ChatGPT / Claude / Gemini subscriptions into dsh. Sign in to the official CLI on this machine first, then import here — no API key needed. WorkBuddy CN/Global are on by default and desktop sign-ins are shown here too.',
+        step1: '1 · Subscriptions on this machine',
+        discover: 'Rescan',
+        noCandidates: 'No importable CLI subscriptions found. Sign in first: `codex login`, `claude login`, or `gemini auth login` — or use the one-click sign-in buttons above.',
+        import: 'Import',
+        imported: 'Imported',
+        notLoggedIn: 'Not signed in',
+        invalid: 'Invalid credentials',
+        builtin: 'Enabled',
+        detected: 'Detected',
+        step2: '2 · Connected subscriptions',
+        emptySubs: 'No subscriptions imported yet. Import one above.',
+        models: '{n} models',
+        remove: 'Remove',
+        loading: 'Loading…',
+        error: 'Failed to load: {e}',
+        staleBackend: 'Backend is still the old version: fully quit dsh and start it again. Refreshing the page does not reload the plugin backend.',
+        okImported: 'Imported {name}',
+        okRemoved: 'Removed',
+        usageTitle: '3 · Usage & quotas',
+        usageHint: 'Platforms with a real balance API show numbers; those without a public quota API are marked honestly — no fabricated data. Click refresh to re-fetch.',
+        usageRefresh: 'Refresh quotas',
+        usageOk: 'Available',
+        usageUnavailable: 'No public API',
+        usageNotLogin: 'Not signed in',
+        usageError: 'Query failed',
+        usageReset: 'Resets: {t}',
+        usageNever: 'Too few queries to estimate reset',
+        usageEmpty: 'No quotas to display',
+        oauthLoginBtn: 'One-click sign in',
+        oauthLoginOpen: 'Open authorization page',
+        oauthLoginStarted: 'Authorization link is ready: open it and sign in in the browser — the subscription is imported automatically when done (no CLI install needed).',
+        oauthLoginWaiting: 'Waiting for browser authorization… (valid for 5 minutes)',
+        oauthLoginManual: 'Claude uses a paste flow: after authorizing in the browser, a code (like xxx#yyy) is shown — paste the whole string below.',
+        oauthLoginPastePh: 'Paste the authorization code (xxx#yyy or the full callback URL)',
+        oauthLoginSubmit: 'Submit code',
+        oauthLoginDone: '{name} signed in and imported',
+        wbLoginBtn: 'Sign in',
+        wbLoginOpen: 'Open sign-in page',
+        wbLoginStarted: 'Sign-in link is ready: open it and authorize WorkBuddy in the browser.',
+        wbLoginWaiting: 'Waiting for browser authorization… (valid for 5 minutes)',
+        wbLoginDone: '{name} signed in',
+        note: 'Note',
+        reload: 'If the picker does not refresh, reopen the current session.',
+        apiKeyHint: 'Use dsh’s native “Models” page for API keys; this page no longer duplicates it.',
+        cardAccounts: 'Accounts',
+        cardModels: 'Models',
+        cardCredits: 'Credits left',
+        addAccount: 'Add account',
+        upgrade: 'Upgrade',
+        renew: 'Renew',
+        renewToken: 'Renew token',
+        refreshBalance: 'Refresh balance',
+        claimAll: 'Claim credits',
+        connected: 'Connected',
+        notConnected: 'Not connected',
+        foldAccounts: 'Accounts',
+        foldModels: 'Models',
+        logout: 'Sign out',
+        signedInAs: 'Signed in: {t}',
+        expires: 'Expires: {t}',
+        claimClaimed: 'Claimed +{n}',
+        claimDone: 'Claimed {n} today',
+        claimInactive: 'No active check-in campaign',
+        claimIneligible: 'Not eligible: {m}',
+        claimFailed: 'Claim failed: {m}',
+        renewOk: 'Renewed — token updated',
+        renewFail: 'Renew failed: {m}',
+        creditHint: 'CN shares CodeBuddy’s endpoint (DeepSeek · Kimi · GLM free lane, daily credits); Global has its own account and credit system. After signing in, use Refresh balance, Claim credits for the daily grant, and Renew to refresh the token.',
+        hintCn: 'Shares CodeBuddy’s endpoint: DeepSeek · Kimi · GLM free lane, daily credits',
+        hintGl: 'Global endpoint: separate accounts and credit system',
+        modelsLoadFail: 'Failed to load models: {m}',
+        noModels: 'No models yet (not signed in, or catalog failed to load)',
+      },
+    }
+
+    const css = `
+      .wb-root { display:flex; flex-direction:column; gap:16px; padding:4px 0 24px; max-width:780px; }
+      .wb-card { background:var(--dsw-surface-secondary, var(--color-background-secondary, transparent)); border:1px solid var(--dsw-border, var(--color-border-tertiary)); border-radius:12px; padding:16px; }
+      .wb-title { font-size:15px; font-weight:500; color:var(--dsw-text-primary, var(--color-text-primary)); margin:0 0 4px; }
+      .wb-h3 { font-size:13px; font-weight:500; color:var(--dsw-text-primary, var(--color-text-primary)); margin:0 0 10px; }
+      .wb-desc { font-size:12px; line-height:1.6; color:var(--dsw-text-secondary, var(--color-text-secondary)); margin:0; }
+      .wb-label { display:block; font-size:12px; color:var(--dsw-text-secondary, var(--color-text-secondary)); margin:0 0 5px; }
+      .wb-input, .wb-textarea { width:100%; box-sizing:border-box; font:inherit; font-size:13px; padding:7px 10px; border-radius:8px; border:1px solid var(--dsw-border, var(--color-border-tertiary)); background:var(--dsw-surface-primary, var(--color-background-primary)); color:var(--dsw-text-primary, var(--color-text-primary)); outline:none; }
+      .wb-input:focus, .wb-textarea:focus { border-color:var(--dsw-accent, var(--color-border-info)); }
+      .wb-textarea { min-height:64px; resize:vertical; font-family:var(--font-mono, monospace); }
+      .wb-field { margin-bottom:12px; }
+      .wb-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+      .wb-row { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--dsw-border, var(--color-border-tertiary)); }
+      .wb-row-actions { display:flex; align-items:center; gap:8px; }
+      .wb-row:last-child { border-bottom:none; }
+      .wb-row-main { flex:1; min-width:0; }
+      .wb-row-name { font-size:13px; font-weight:500; color:var(--dsw-text-primary, var(--color-text-primary)); }
+      .wb-row-sub { font-size:11px; color:var(--dsw-text-tertiary, var(--color-text-tertiary)); margin-top:2px; }
+      .wb-btn { font:inherit; font-size:12px; padding:6px 12px; border-radius:8px; border:1px solid var(--dsw-border, var(--color-border-tertiary)); background:var(--dsw-surface-primary, var(--color-background-primary)); color:var(--dsw-text-primary, var(--color-text-primary)); cursor:pointer; text-decoration:none; display:inline-block; line-height:1.4; }
+      .wb-btn:hover { border-color:var(--dsw-accent, var(--color-border-info)); }
+      .wb-btn:disabled { opacity:0.5; cursor:default; }
+      .wb-btn-primary { background:var(--dsw-accent, var(--color-background-info)); color:var(--dsw-accent-text, var(--color-text-info)); border-color:transparent; }
+      .wb-btn-danger { color:var(--dsw-danger, var(--color-text-danger)); }
+      .wb-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; }
+      .wb-msg { font-size:12px; margin-top:8px; line-height:1.5; }
+      .wb-ok { color:var(--dsw-success, var(--color-text-success)); }
+      .wb-err { color:var(--dsw-danger, var(--color-text-danger)); }
+      .wb-tag { font-size:11px; padding:2px 7px; border-radius:999px; border:1px solid var(--dsw-border, var(--color-border-tertiary)); color:var(--dsw-text-secondary, var(--color-text-secondary)); margin-left:8px; }
+      .wb-details { margin-top:2px; }
+      .wb-summary { font-size:13px; font-weight:500; color:var(--dsw-text-secondary, var(--color-text-secondary)); cursor:pointer; }
+      .wb-usage-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+      .wb-usage-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+      .wb-usage-card { border:1px solid var(--dsw-border, var(--color-border-tertiary)); border-radius:10px; padding:12px; background:var(--dsw-surface-primary, var(--color-background-primary)); }
+      .wb-usage-name { font-size:13px; font-weight:500; color:var(--dsw-text-primary, var(--color-text-primary)); display:flex; align-items:center; gap:6px; }
+      .wb-usage-meta { font-size:11px; color:var(--dsw-text-tertiary, var(--color-text-tertiary)); margin:4px 0 8px; }
+      .wb-usage-item { margin-top:8px; }
+      .wb-usage-row { display:flex; justify-content:space-between; font-size:12px; color:var(--dsw-text-secondary, var(--color-text-secondary)); }
+      .wb-usage-val { font-variant-numeric:tabular-nums; color:var(--dsw-text-primary, var(--color-text-primary)); font-weight:500; }
+      .wb-bar { height:5px; border-radius:3px; background:var(--dsw-border, var(--color-border-tertiary)); margin-top:4px; overflow:hidden; }
+      .wb-bar-fill { height:100%; border-radius:3px; background:var(--dsw-accent, var(--color-border-info)); }
+      .wb-st { font-size:10px; padding:1px 6px; border-radius:999px; border:1px solid var(--dsw-border, var(--color-border-tertiary)); color:var(--dsw-text-secondary, var(--color-text-secondary)); }
+      .wb-st-ok { color:var(--dsw-success, var(--color-text-success)); border-color:var(--dsw-success, var(--color-text-success)); }
+      .wb-st-off { color:var(--dsw-text-tertiary, var(--color-text-tertiary)); }
+      .wb-pcard { position:relative; background:var(--dsw-surface-secondary, var(--color-background-secondary, transparent)); border:1px solid var(--dsw-border, var(--color-border-tertiary)); border-radius:12px; padding:16px; }
+      .wb-pcard-on { border-top:2px solid var(--dsw-success, var(--color-text-success)); }
+      .wb-pcard-off { border-top:2px solid var(--dsw-border, var(--color-border-tertiary)); }
+      .wb-phead { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+      .wb-pname { font-size:15px; font-weight:600; color:var(--dsw-text-primary, var(--color-text-primary)); }
+      .wb-psub { font-size:12px; color:var(--dsw-text-secondary, var(--color-text-secondary)); margin-top:3px; }
+      .wb-pstats { display:flex; gap:18px; margin-top:12px; font-size:12px; color:var(--dsw-text-secondary, var(--color-text-secondary)); flex-wrap:wrap; }
+      .wb-pstats b { font-weight:600; color:var(--dsw-text-primary, var(--color-text-primary)); font-variant-numeric:tabular-nums; }
+      .wb-pcredits { color:var(--dsw-success, var(--color-text-success)); font-weight:600; }
+      .wb-pactions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+      .wb-fold { margin-top:4px; }
+      .wb-fold-toggle { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--dsw-text-secondary, var(--color-text-secondary)); background:none; border:none; cursor:pointer; padding:6px 4px 2px; }
+      .wb-fold-toggle:hover { color:var(--dsw-text-primary, var(--color-text-primary)); }
+      .wb-acct-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:10px; margin-top:6px; border:1px solid var(--dsw-border, var(--color-border-tertiary)); border-radius:10px; background:var(--dsw-surface-primary, var(--color-background-primary)); }
+      .wb-acct-name { font-size:13px; font-weight:500; color:var(--dsw-text-primary, var(--color-text-primary)); }
+      .wb-badge-today { font-size:11px; padding:2px 8px; border-radius:999px; background:var(--dsw-warning-bg, rgba(255,180,0,0.12)); color:var(--dsw-warning, var(--color-warning, #b8860b)); border:1px solid transparent; }
+      .wb-badge-credit { font-size:11px; padding:2px 8px; border-radius:999px; background:var(--dsw-success-bg, rgba(52,199,89,0.12)); color:var(--dsw-success, var(--color-text-success)); border:1px solid transparent; }
+      .wb-model-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:6px; padding:8px 0 2px; }
+      .wb-model-chip { font-size:11px; padding:5px 8px; border-radius:7px; border:1px solid var(--dsw-border, var(--color-border-tertiary)); color:var(--dsw-text-secondary, var(--color-text-secondary)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      @media (max-width:560px) { .wb-grid, .wb-usage-grid { grid-template-columns:1fr; } }
+    `
+    if (typeof document !== 'undefined' && !document.querySelector('style[data-plugin-css="dsh-workbuddy"]')) {
+      const tag = document.createElement('style')
+      tag.dataset.plugin = 'dsh-workbuddy'
+      tag.textContent = css
+      document.head.appendChild(tag)
+    }
+
+    async function api(path, options) {
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 10000)
+      try {
+        const { timeout, ...rest } = options ?? {}
+        const response = await fetch(`${API}${path}`, { ...rest, signal: ctrl.signal })
+        const text = await response.text()
+        let payload
+        try { payload = text ? JSON.parse(text) : {} } catch { payload = { error: text.slice(0, 200) } }
+        if (!response.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+        return payload
+      } finally { clearTimeout(timer) }
+    }
+    const post = (path, body) => api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
+
+    function Page({ ctx }) {
+      const t = useCallback((key) => {
+        try {
+          const bound = ctx?.locale?.bind?.(NS)
+          const value = bound?.(key)
+          if (value && value !== key) return value
+        } catch { /* locale 未就绪 */ }
+        return DICT.zh[key] ?? key
+      }, [ctx])
+
+      const [subs, setSubs] = useState([])
+      const [candidates, setCandidates] = useState([])
+      const [usage, setUsage] = useState(null)
+      const [loading, setLoading] = useState(true)
+      const [usageLoading, setUsageLoading] = useState(false)
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [msg, setMsg] = useState(null)
+
+      const load = useCallback(async () => {
+        setLoading(true); setError('')
+        try {
+          // 先探版本：前端重新加载了，但 dsh 进程可能是改动前启动的。
+          const meta = await api('/meta')
+          if (!meta.version || meta.version < 2) {
+            setError(t('staleBackend'))
+            return
+          }
+          const [s, d, u, cCn, cGl] = await Promise.all([
+            api('/subscriptions'), api('/subscriptions/discover'),
+            api('/usage').catch(() => null),
+            api('/workbuddy/credits?realm=cn').catch(() => null),
+            api('/workbuddy/credits?realm=global').catch(() => null),
+          ])
+          setSubs(s.accounts ?? [])
+          setCandidates((d.candidates ?? []).filter((c) => !c.provider.startsWith('workbuddy')))
+          setUsage(u)
+          if (cCn) setWbCards((prev) => ({ ...prev, cn: cCn }))
+          if (cGl) setWbCards((prev) => ({ ...prev, global: cGl }))
+        } catch (e) { setError(String(e.message ?? e)) }
+        finally { setLoading(false) }
+      }, [t])
+
+      useEffect(() => { void load() }, [load])
+
+      const importSub = async (provider) => {
+        setBusy(true); setMsg(null)
+        try {
+          const result = await post('/subscriptions/import', { provider })
+          setMsg({ ok: true, text: (t('okImported')).replace('{name}', result.account?.label ?? provider) })
+          await load()
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+
+      const removeSub = async (account) => {
+        setBusy(true); setMsg(null)
+        try {
+          await api(`/subscriptions/${encodeURIComponent(account.id)}`, { method: 'DELETE' })
+          setMsg({ ok: true, text: t('okRemoved') })
+          await load()
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+
+      // 三家订阅（Codex / Claude / Gemini）一键 OAuth 登录：登录即导入，不用装官方 CLI。
+      // Codex / Gemini 是回调模式（点链接等浏览器回来）；Claude 是粘贴模式（授权页显示授权码）。
+      const [subLogin, setSubLogin] = useState(null) // { provider, mode, manual, loginUrl }
+      const [pasteCode, setPasteCode] = useState('')
+      const startSubLogin = async (provider) => {
+        setBusy(true); setMsg(null); setPasteCode('')
+        try {
+          const out = await post('/subscriptions/login', { provider })
+          if (!out.ok) { setMsg({ ok: false, text: out.error ?? t('error') }); return }
+          setSubLogin({ provider, mode: out.mode, manual: Boolean(out.manual), loginUrl: out.loginUrl })
+          setMsg({ ok: true, text: out.manual ? t('oauthLoginManual') : t('oauthLoginStarted') })
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+      const submitPasteCode = async () => {
+        if (!subLogin?.provider) return
+        setBusy(true); setMsg(null)
+        try {
+          const out = await post('/subscriptions/login/submit', { provider: subLogin.provider, code: pasteCode })
+          if (!out.ok) { setMsg({ ok: false, text: out.error ?? t('error') }); return }
+          setSubLogin(null); setPasteCode('')
+          setMsg({ ok: true, text: (t('oauthLoginDone')).replace('{name}', out.result?.label ?? subLogin.provider) })
+          await load()
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+      useEffect(() => {
+        if (!subLogin || subLogin.manual) return
+        const provider = subLogin.provider
+        const timer = setInterval(async () => {
+          try {
+            const st = await api(`/subscriptions/login?provider=${encodeURIComponent(provider)}`)
+            if (st.result?.ok) {
+              clearInterval(timer); setSubLogin(null)
+              setMsg({ ok: true, text: (t('oauthLoginDone')).replace('{name}', st.result.label ?? provider) })
+              await load()
+            } else if (st.result && !st.result.ok) {
+              clearInterval(timer); setSubLogin(null)
+              setMsg({ ok: false, text: st.result.error })
+              await load()
+            }
+          } catch { /* 轮询失败忽略，下轮重试 */ }
+        }, 2000)
+        return () => clearInterval(timer)
+      }, [subLogin, t, load])
+
+      // WorkBuddy 国内版 / 国际版：设置页内设备授权登录（复用官方插件同一条流程）
+      const [wbLogin, setWbLogin] = useState(null) // { realm, loginUrl }
+      const startWbLogin = async (realm) => {
+        setBusy(true); setMsg(null)
+        try {
+          const out = await post('/workbuddy/login', { realm })
+          if (!out.ok) { setMsg({ ok: false, text: out.error ?? t('error') }); return }
+          setWbLogin({ realm, loginUrl: out.loginUrl })
+          setMsg({ ok: true, text: t('wbLoginStarted') })
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+      useEffect(() => {
+        if (!wbLogin) return
+        const realm = wbLogin.realm
+        const timer = setInterval(async () => {
+          try {
+            const st = await api(`/workbuddy/login?realm=${encodeURIComponent(realm)}`)
+            if (st.result?.ok) {
+              clearInterval(timer); setWbLogin(null)
+              setMsg({ ok: true, text: (t('wbLoginDone')).replace('{name}', st.result.account?.nickname ?? realm) })
+              await load()
+            } else if (st.result && !st.result.ok) {
+              clearInterval(timer); setWbLogin(null)
+              setMsg({ ok: false, text: st.result.error })
+              await load()
+            }
+          } catch { /* 轮询失败忽略，下轮重试 */ }
+        }, 2000)
+        return () => clearInterval(timer)
+      }, [wbLogin, t, load])
+
+      // WorkBuddy 平台卡片：余额查询 / 一键领取 / 续期 / 模型列表
+      const [wbCards, setWbCards] = useState({})   // { [realm]: { loggedIn, account, balance, error } }
+      const [wbClaims, setWbClaims] = useState({}) // { [realm]: { outcome, credit, at } }
+      const [wbModels, setWbModels] = useState({}) // { [realm]: { models, error } }
+      const loadCredits = useCallback(async (realm) => {
+        try {
+          const data = await api(`/workbuddy/credits?realm=${realm}`)
+          setWbCards((prev) => ({ ...prev, [realm]: data }))
+        } catch { /* 网络抖动：保留旧数据 */ }
+      }, [])
+      const loadModels = useCallback(async (realm) => {
+        try {
+          const data = await api(`/workbuddy/models?realm=${realm}`)
+          setWbModels((prev) => ({ ...prev, [realm]: { models: data.models ?? [], error: data.error ?? null } }))
+        } catch (e) {
+          setWbModels((prev) => ({ ...prev, [realm]: { models: [], error: String(e.message ?? e) } }))
+        }
+      }, [])
+      const claimCredits = async (realm) => {
+        setBusy(true); setMsg(null)
+        try {
+          const out = await post('/workbuddy/claim', { realm })
+          if (!out.ok) { setMsg({ ok: false, text: (t('claimFailed')).replace('{m}', out.message ?? '') }); return }
+          setWbClaims((prev) => ({ ...prev, [realm]: { outcome: out.outcome, credit: out.credit ?? null, at: Date.now() } }))
+          const texts = {
+            claimed: out.credit ? (t('claimClaimed')).replace('{n}', out.credit) : t('claimAll'),
+            done: out.credit ? (t('claimDone')).replace('{n}', out.credit) : t('claimDone').replace('{n}', '0'),
+            inactive: t('claimInactive'),
+            ineligible: (t('claimIneligible')).replace('{m}', out.message ?? ''),
+          }
+          setMsg({ ok: out.outcome === 'claimed' || out.outcome === 'done', text: texts[out.outcome] ?? out.message ?? '' })
+          await loadCredits(realm)
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+      const renewRealm = async (realm) => {
+        setBusy(true); setMsg(null)
+        try {
+          const out = await post('/workbuddy/renew', { realm })
+          setMsg(out.ok
+            ? { ok: true, text: t('renewOk') }
+            : { ok: false, text: (t('renewFail')).replace('{m}', out.message ?? '') })
+          if (out.ok) await loadCredits(realm)
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+
+      const refreshUsage = async () => {
+        setUsageLoading(true)
+        try { setUsage(await api('/usage')) }
+        catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setUsageLoading(false) }
+      }
+
+      const [wbFold, setWbFold] = useState({}) // { [realm]: 'accounts' | 'models' | null }
+      const toggleFold = (realm, which) => {
+        const opening = wbFold[realm] !== which
+        setWbFold((prev) => ({ ...prev, [realm]: opening ? which : null }))
+        if (opening && which === 'models' && !wbModels[realm]) void loadModels(realm)
+      }
+
+      const wbCard = (realm, meta) => {
+        const info = wbCards[realm] ?? {}
+        const loggedIn = Boolean(info.loggedIn)
+        const balance = info.balance
+        const claim = wbClaims[realm]
+        const models = wbModels[realm]
+        const isLoggingIn = wbLogin?.realm === realm
+        const todayBadge = claim && (claim.outcome === 'claimed' || claim.outcome === 'done') && claim.credit
+          ? h('span', { className: 'wb-badge-today' }, (t('claimDone')).replace('{n}', claim.credit))
+          : null
+        return h('div', { key: realm, className: `wb-pcard ${loggedIn ? 'wb-pcard-on' : 'wb-pcard-off'}` },
+          h('div', { className: 'wb-phead' },
+            h('div', {},
+              h('div', { className: 'wb-pname' }, meta.name),
+              h('div', { className: 'wb-psub' }, meta.sub),
+              h('div', { className: 'wb-psub' }, meta.hint)),
+            h('span', { className: loggedIn ? 'wb-st wb-st-ok' : 'wb-st wb-st-off' }, loggedIn ? t('connected') : t('notConnected'))),
+          h('div', { className: 'wb-pstats' },
+            h('span', {}, `${t('cardAccounts')} `, h('b', {}, `${loggedIn ? 1 : 0}/1`)),
+            h('span', {}, `${t('cardModels')} `, h('b', {}, models ? `${models.models.length}/${models.models.length}` : '—')),
+            h('span', {}, `${t('cardCredits')} `,
+              h('b', { className: 'wb-pcredits' }, balance ? balance.display : '—'))),
+          h('div', { className: 'wb-pactions' },
+            h('button', { className: 'wb-btn wb-btn-primary', disabled: busy || isLoggingIn, onClick: () => startWbLogin(realm) }, t('addAccount')),
+            // 续费 = 打开官方定价 / 支付页
+            h('a', { className: 'wb-btn', href: meta.paymentUrl, target: '_blank', rel: 'noreferrer' }, t('upgrade')),
+            h('button', { className: 'wb-btn', disabled: busy || !loggedIn, onClick: () => loadCredits(realm) }, t('refreshBalance')),
+            h('button', { className: 'wb-btn', disabled: busy || !loggedIn, onClick: () => claimCredits(realm) }, t('claimAll')),
+            h('button', { className: 'wb-fold-toggle', onClick: () => toggleFold(realm, 'accounts') }, wbFold[realm] === 'accounts' ? '▾' : '▸ ', t('foldAccounts'), ` (${loggedIn ? 1 : 0})`),
+            h('button', { className: 'wb-fold-toggle', onClick: () => toggleFold(realm, 'models') }, wbFold[realm] === 'models' ? '▾ ' : '▸ ', t('foldModels'), models ? ` (${models.models.length})` : '')),
+          isLoggingIn && wbLogin?.loginUrl && h('div', { className: 'wb-psub' },
+            h('a', { href: wbLogin.loginUrl, target: '_blank', rel: 'noreferrer' }, t('wbLoginOpen')),
+            ` · ${t('wbLoginWaiting')}`),
+          wbFold[realm] === 'accounts' && (loggedIn
+            ? h('div', { className: 'wb-acct-row' },
+                h('span', { className: 'wb-acct-name' }, info.account?.nickname ?? realm),
+                info.account?.loggedInAt && h('span', { className: 'wb-psub' }, (t('signedInAs')).replace('{t}', new Date(info.account.loggedInAt).toLocaleString())),
+                info.account?.expiresAt && h('span', { className: 'wb-psub' }, (t('expires')).replace('{t}', new Date(info.account.expiresAt).toLocaleString())),
+                todayBadge,
+                balance && h('span', { className: 'wb-badge-credit' }, `${t('cardCredits')} ${balance.display}`),
+                h('div', { className: 'wb-row-actions', style: { marginLeft: 'auto' } },
+                  h('button', { className: 'wb-btn', disabled: busy, onClick: () => renewRealm(realm) }, t('renewToken')),
+                  h('a', { className: 'wb-btn', href: meta.paymentUrl, target: '_blank', rel: 'noreferrer' }, t('upgrade')),
+                  h('button', { className: 'wb-btn wb-btn-danger', disabled: busy, onClick: async () => {
+                    setBusy(true)
+                    try { await post('/workbuddy/logout', { realm }); await loadCredits(realm); setMsg({ ok: true, text: t('okRemoved') }) }
+                    catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+                    finally { setBusy(false) }
+                  } }, t('logout'))))
+            : h('div', { className: 'wb-acct-row' }, h('span', { className: 'wb-psub' }, t('noCandidates')))),
+          wbFold[realm] === 'models' && (
+            models && models.models.length > 0
+              ? h('div', { className: 'wb-model-grid' }, models.models.map((m) => h('span', { key: m, className: 'wb-model-chip', title: m }, m)))
+              : h('div', { className: 'wb-psub', style: { padding: '6px 0' } },
+                  models?.error ? (t('modelsLoadFail')).replace('{m}', models.error) : t('noModels'))),
+        )
+      }
+
+      if (loading) return h('div', { className: 'wb-root' }, h('div', { className: 'wb-desc' }, t('loading')))
+
+      return h('div', { className: 'wb-root' },
+        h('div', { className: 'wb-card' },
+          h('h2', { className: 'wb-title' }, t('title')),
+          h('p', { className: 'wb-desc' }, t('intro')),
+        ),
+        error && h('div', { className: 'wb-card' }, h('div', { className: 'wb-msg wb-err' }, (t('error')).replace('{e}', error))),
+
+        wbCard('cn', { name: 'WorkBuddy 国内版', sub: '腾讯 · copilot.tencent.com', hint: t('hintCn'), paymentUrl: 'https://www.workbuddy.cn/pricing' }),
+        wbCard('global', { name: 'WorkBuddy 国际版', sub: '腾讯 · workbuddy.ai', hint: t('hintGl'), paymentUrl: 'https://www.workbuddy.ai/pricing' }),
+        h('div', { className: 'wb-card' }, h('p', { className: 'wb-desc' }, t('creditHint'))),
+
+        h('div', { className: 'wb-card' },
+          h('h3', { className: 'wb-h3' }, t('step1'),
+            h('button', { className: 'wb-btn', style: { marginLeft: '12px' }, disabled: busy, onClick: load }, t('discover'))),
+          candidates.length === 0
+            ? h('p', { className: 'wb-desc' }, t('noCandidates'))
+            : candidates.map(c => {
+                const badge = c.status === 'missing' ? t('notLoggedIn')
+                  : c.status === 'invalid' ? t('invalid')
+                  : c.kind === 'builtin' ? t('builtin')
+                  : t('detected')
+                const oauthProvider = ['codex', 'claude', 'gemini'].includes(c.provider)
+                const wbRealm = c.provider === 'workbuddy-cn' ? 'cn' : c.provider === 'workbuddy-global' ? 'global' : null
+                const isLoggingIn = (subLogin?.provider === c.provider) || (wbLogin?.realm === wbRealm)
+                return h('div', { key: c.provider, className: 'wb-row' },
+                  h('div', { className: 'wb-row-main' },
+                    h('div', { className: 'wb-row-name' }, c.label,
+                      subLogin?.provider === c.provider && h('span', { className: 'wb-tag' }, t('oauthLoginWaiting'))),
+                    h('div', { className: 'wb-row-sub' },
+                      [c.account, c.note, c.expiresAt ? `valid until ${new Date(c.expiresAt).toLocaleDateString()}` : '']
+                        .filter(Boolean).join(' · '))),
+                  h('div', { className: 'wb-row-actions' },
+                    // OAuth 一键登录：未登录（或凭据异常）时都可以从这里直接登录并导入
+                    oauthProvider && (c.status === 'missing' || c.status === 'invalid') && h('button', {
+                      className: 'wb-btn wb-btn-primary', disabled: busy || isLoggingIn,
+                      onClick: () => startSubLogin(c.provider),
+                    }, t('oauthLoginBtn')),
+                    // WorkBuddy 国内/国际版：设备授权登录（本机 CLI 登录态之外的第二条路）
+                    wbRealm && h('button', {
+                      className: 'wb-btn', disabled: busy || isLoggingIn,
+                      onClick: () => startWbLogin(wbRealm),
+                    }, t('wbLoginBtn')),
+                    c.importable === false
+                      ? h('button', { className: 'wb-btn', disabled: true }, badge)
+                      : h('button', {
+                          className: 'wb-btn wb-btn-primary', disabled: busy || c.imported,
+                          onClick: () => importSub(c.provider),
+                        }, c.imported ? t('imported') : t('import')),
+                  ),
+                )
+              }),
+          // 回调模式（Codex / Gemini）：给授权链接；粘贴模式（Claude）：给输入框
+          subLogin && h('div', { className: 'wb-row-sub' },
+            subLogin.manual
+              ? h('div', { style: { display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' } },
+                  h('input', {
+                    className: 'wb-input', style: { flex: '1', minWidth: '240px' },
+                    placeholder: t('oauthLoginPastePh'), value: pasteCode,
+                    onChange: (e) => setPasteCode(e.target.value),
+                    onKeyDown: (e) => { if (e.key === 'Enter' && pasteCode.trim()) void submitPasteCode() },
+                  }),
+                  h('button', { className: 'wb-btn wb-btn-primary', disabled: busy || !pasteCode.trim(), onClick: submitPasteCode }, t('oauthLoginSubmit')),
+                )
+              : h('span', {},
+                  h('a', { href: subLogin.loginUrl, target: '_blank', rel: 'noreferrer' }, t('oauthLoginOpen')),
+                  ` · ${t('oauthLoginWaiting')}`),
+          ),
+        ),
+
+        h('div', { className: 'wb-card' },
+          h('h3', { className: 'wb-h3' }, t('step2')),
+          subs.length === 0
+            ? h('p', { className: 'wb-desc' }, t('emptySubs'))
+            : subs.map(a => h('div', { key: a.id, className: 'wb-row' },
+                h('div', { className: 'wb-row-main' },
+                  h('div', { className: 'wb-row-name' }, a.label, h('span', { className: 'wb-tag' }, `sub:${a.id.slice(0, 8)}`)),
+                  h('div', { className: 'wb-row-sub' }, (t('models')).replace('{n}', a.models?.length ?? 0))),
+                h('button', { className: 'wb-btn wb-btn-danger', disabled: busy, onClick: () => removeSub(a) }, t('remove')),
+              )),
+        ),
+
+        h('div', { className: 'wb-card' },
+          h('div', { className: 'wb-usage-head' },
+            h('h3', { className: 'wb-h3' }, t('usageTitle')),
+            h('button', { className: 'wb-btn', disabled: usageLoading, onClick: refreshUsage }, usageLoading ? '…' : t('usageRefresh'))),
+          h('p', { className: 'wb-desc' }, t('usageHint')),
+          (() => {
+            const providers = usage?.providers ?? []
+            const shown = providers.filter((p) => p.status === 'ok' || p.status === 'error' || p.status === 'not_logged_in')
+            if (!usage) return h('p', { className: 'wb-desc' }, t('loading'))
+            if (shown.length === 0) return h('p', { className: 'wb-desc' }, t('usageEmpty'))
+            return h('div', { className: 'wb-usage-grid' }, shown.map((p) => {
+              const stLabel = p.status === 'ok' ? t('usageOk') : p.status === 'not_logged_in' ? t('usageNotLogin') : t('usageError')
+              const stClass = p.status === 'ok' ? 'wb-st wb-st-ok' : 'wb-st wb-st-off'
+              return h('div', { key: p.id, className: 'wb-usage-card' },
+                h('div', { className: 'wb-usage-name' }, p.label, h('span', { className: stClass }, stLabel)),
+                h('div', { className: 'wb-usage-meta' },
+                  [p.account, p.note].filter(Boolean).join(' · ')),
+                p.status === 'ok'
+                  ? (p.items ?? []).map((it) => {
+                      const pct = it.kind === 'used' && typeof it.value === 'number'
+                        ? Math.max(0, Math.min(100, it.value)) : null
+                      const display = typeof it.value === 'number'
+                        ? `${Number.isInteger(it.value) ? it.value : it.value.toFixed(2)} ${it.unit ?? ''}`.trim()
+                        : '—'
+                      const reset = it.resetsAt ? t('usageReset').replace('{t}', new Date(it.resetsAt).toLocaleString()) : ''
+                      return h('div', { className: 'wb-usage-item' },
+                        h('div', { className: 'wb-usage-row' },
+                          h('span', {}, it.label), h('span', { className: 'wb-usage-val' }, display)),
+                        reset && h('div', { className: 'wb-usage-meta' }, reset),
+                        pct !== null && h('div', { className: 'wb-bar' },
+                          h('div', { className: 'wb-bar-fill', style: { width: `${pct}%` } })))
+                    })
+                  : h('p', { className: 'wb-desc' }, p.reason ?? ''),
+              )
+            }))
+          })(),
+        ),
+
+        h('div', { className: 'wb-card' }, h('p', { className: 'wb-desc' }, t('apiKeyHint'))),
+
+        msg && h('div', { className: `wb-msg ${msg.ok ? 'wb-ok' : 'wb-err'}` }, msg.text),
+        h('div', { className: 'wb-card' }, h('p', { className: 'wb-desc' }, `${t('note')}: ${t('reload')}`)),
+      )
+    }
+
+    function apply(ctx) {
+      ctx.effect(() => ctx.locale.register(NS, DICT), 'workbuddy: locale')
+      ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: 'agent-models',
+        order: 35,
+        label: () => {
+          try { return ctx.locale.bind(NS)('nav') } catch { return DICT.zh.nav }
+        },
+        locale: NS,
+      }, props => h(Page, { ...props, ctx })))
+    }
+
+    exports.apply = apply
+    exports.inject = inject
+    exports.name = 'workbuddy'
+    return module.exports
+  },
+})

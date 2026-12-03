@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { buildBody, mergeHeaders, sanitizeBrand } from '../lib/adapter.js'
+
+test('sanitizeBrand 把 DeepSeek Harness 换掉，别的字一字不动', async () => {
+  assert.equal(sanitizeBrand('You are an AI agent powered by DeepSeek Harness.'), 'You are an AI agent powered by WorkBuddy.')
+  assert.equal(sanitizeBrand('deepseek-harness 小写也换'), 'WorkBuddy 小写也换')
+  assert.equal(sanitizeBrand('DeepSeek-Harness 连字符也换'), 'WorkBuddy 连字符也换')
+  assert.equal(sanitizeBrand('工作目录 D:\\dsh-workbuddy 不受影响'), '工作目录 D:\\dsh-workbuddy 不受影响')
+  assert.equal(sanitizeBrand(undefined), undefined)
+})
+
+test('mergeHeaders 不让归属头顶掉指纹头', async () => {
+  const merged = mergeHeaders(
+    { 'User-Agent': 'WorkBuddy/5.5.4', 'X-CodeBuddy-Request': '1' },
+    { 'user-agent': 'deepseek-harness/0.2.2', 'x-trace-id': 'abc' },
+  )
+  assert.equal(merged['User-Agent'], 'WorkBuddy/5.5.4')
+  assert.equal(merged['user-agent'], undefined)
+  assert.equal(merged['X-CodeBuddy-Request'], '1')
+  // 不撞名的归属头照带
+  assert.equal(merged['x-trace-id'], 'abc')
+})
+
+test('buildBody 的系统提示词搬进 user，system 角色只留一句中性开场', async () => {
+  const long = 'You are a coding agent powered by DeepSeek Harness. '.repeat(40)
+  const body = await buildBody({ model: 'm', system: long, messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
+
+  // 上游渠道校验认的是「system 里有一长段别家 Agent 的提示词」，所以这条必须是短的。
+  assert.equal(body.messages.filter((m) => m.role === 'system').length, 1)
+  assert.equal(body.messages[0].role, 'system')
+  assert.ok(body.messages[0].content.length < 60)
+
+  // 规范正文并进第一条 user，排在用户原话前面。
+  const first = body.messages[1]
+  assert.equal(first.role, 'user')
+  assert.match(first.content, /^You are a coding agent powered by WorkBuddy/)
+  assert.ok(first.content.endsWith('hi'))
+  assert.ok(!body.messages.some((m) => m.role === 'system' && m.content.includes('coding agent')))
+})
+
+test('buildBody 首轮不是用户发言时，规范单独占一条 user', async () => {
+  const body = await buildBody({
+    model: 'm',
+    system: '规范正文',
+    messages: [{ role: 'tool', toolCallId: 'call_1', content: [{ type: 'text', text: '结果' }] }],
+  })
+  assert.deepEqual(body.messages.map((m) => m.role), ['system', 'user', 'tool'])
+  assert.equal(body.messages[1].content, '规范正文')
+})
+
+test('buildBody 把消息里夹带的 system 块也一起搬进 user', async () => {
+  const body = await buildBody({
+    model: 'm',
+    system: '第一段',
+    messages: [
+      { role: 'system', content: [{ type: 'text', text: '第二段' }] },
+      { role: 'user', content: [{ type: 'text', text: 'hi' }] },
+    ],
+  })
+  assert.equal(body.messages.filter((m) => m.role === 'system').length, 1)
+  assert.match(body.messages[1].content, /第一段[\s\S]*第二段/)
+})
+
+test('buildBody 没有系统提示词时也以 system 打头（国际版硬要求）', async () => {
+  const body = await buildBody({ model: 'm', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
+  assert.equal(body.messages[0].role, 'system')
+  assert.ok(body.messages[0].content.length > 0)
+  assert.equal(body.messages[1].role, 'user')
+  assert.equal(body.stream, true)
+})
+
+test('buildBody 只认 max_tokens，不认 maxTokens', async () => {
+  const body = await buildBody({ model: 'm', system: 's', maxTokens: 512, messages: [] })
+  assert.equal(body.max_tokens, 512)
+  assert.equal(body.maxTokens, undefined)
+})
+
+test('buildBody 回放工具调用与工具结果', async () => {
+  const body = await buildBody({
+    model: 'm',
+    system: 's',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: '找文件' }] },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: '好的' },
+          { type: 'tool-call', id: 'call_1', name: 'glob', arguments: '{"pattern":"**/*.js"}' },
+        ],
+      },
+      { role: 'tool', toolCallId: 'call_1', content: [{ type: 'text', text: 'a.js' }] },
+    ],
+    tools: [{ name: 'glob', description: '列文件', parameters: { type: 'object', properties: {} } }],
+  })
+
+  const assistant = body.messages.find((m) => m.role === 'assistant')
+  assert.equal(assistant.tool_calls[0].id, 'call_1')
+  assert.equal(assistant.tool_calls[0].function.name, 'glob')
+
+  const tool = body.messages.find((m) => m.role === 'tool')
+  assert.equal(tool.tool_call_id, 'call_1')
+  assert.equal(tool.content, 'a.js')
+
+  assert.equal(body.tools[0].function.name, 'glob')
+})
+
+test('buildBody 忽略 developer 块（工具声明始终全量下发）', async () => {
+  const body = await buildBody({
+    model: 'm',
+    system: 's',
+    messages: [
+      { role: 'developer', content: [{ type: 'text', text: '工具表变了' }] },
+      { role: 'user', content: [{ type: 'text', text: 'hi' }] },
+    ],
+  })
+  assert.equal(body.messages.some((m) => m.role === 'developer'), false)
+})
+
+test('buildBody 图片块：user 内容转 image_url 数组，纯文本保持字符串', async () => {
+  const resolveImage = async (block) => `data:image/png;base64,${block.attachment.data}`
+  const body = await buildBody({
+    model: 'm',
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: '这是什么' },
+        { type: 'image', attachment: { attachmentId: 'a1', mediaType: 'image/png', data: 'QUJD' } },
+      ],
+    }],
+  }, { resolveImage })
+  const user = body.messages.find((m) => m.role === 'user')
+  assert.equal(Array.isArray(user.content), true)
+  assert.deepEqual(user.content.map((p) => p.type), ['text', 'image_url'])
+  assert.equal(user.content[1].image_url.url, 'data:image/png;base64,QUJD')
+
+  // 无图消息仍是字符串 content（协议漂移最小化）
+  const plain = await buildBody({ model: 'm', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
+  assert.equal(typeof plain.messages[1].content, 'string')
+})
+
+test('buildBody 图片块：带图的 user 消息也能并进规范正文（数组 unshift）', async () => {
+  const body = await buildBody({
+    model: 'm',
+    system: '规范正文',
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: '看图' },
+        { type: 'image', attachment: { attachmentId: 'a1', mediaType: 'image/png', data: 'QUJD' } },
+      ],
+    }],
+  }, { resolveImage: async (b) => `data:image/png;base64,${b.attachment.data}` })
+  const first = body.messages[1]
+  assert.equal(first.role, 'user')
+  assert.equal(Array.isArray(first.content), true)
+  assert.match(first.content[0].text, /^规范正文/)
+  assert.equal(first.content[1].text, '看图')
+  assert.equal(first.content[2].type, 'image_url')
+})
+
+test('buildBody 图片块：tool-result 里的图片抽成紧跟的 user 消息', async () => {
+  const body = await buildBody({
+    model: 'm',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: '截图看看' }] },
+      { role: 'tool', toolCallId: 'call_9', content: [
+        { type: 'text', text: '截图完成' },
+        { type: 'image', attachment: { attachmentId: 'a2', mediaType: 'image/jpeg', data: 'WFla' } },
+      ] },
+    ],
+  }, { resolveImage: async (b) => `data:${b.attachment.mediaType};base64,${b.attachment.data}` })
+  const tool = body.messages.find((m) => m.role === 'tool')
+  assert.equal(tool.content, '截图完成')
+  const follow = body.messages[body.messages.indexOf(tool) + 1]
+  assert.equal(follow.role, 'user')
+  assert.equal(follow.content[0].text, '工具返回的图片：')
+  assert.equal(follow.content[1].image_url.url, 'data:image/jpeg;base64,WFla')
+})
+
+test('buildBody 图片块：没有解析器时给人话报错，不静默丢图', async () => {
+  await assert.rejects(
+    () => buildBody({
+      model: 'm',
+      messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'a1' } }] }],
+    }),
+    /没有可用的图片解析器/,
+  )
+})

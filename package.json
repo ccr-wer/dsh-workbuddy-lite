@@ -1,0 +1,56 @@
+{
+  "name": "dsh-workbuddy",
+  "version": "0.1.0",
+  "description": "把腾讯 WorkBuddy 账号与三家订阅（ChatGPT / Claude / Gemini）接进 DeepSeek Harness，设置页一键登录、一键导入、额度可见。Bring WorkBuddy accounts and your paid subscriptions into DeepSeek Harness.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "lib",
+    "scripts",
+    "client.js",
+    "cordis.patch.yml",
+    "fix-acl.ps1",
+    "修复插件权限.cmd",
+    "README.md"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "workbuddy",
+    "provider"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "smoke": "node scripts/smoke.js",
+    "login": "node scripts/login.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    },
+    "compatibility": {
+      "dsh": ">=0.2.1"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": ">=0.2.1"
+  },
+  "license": "MIT"
+}

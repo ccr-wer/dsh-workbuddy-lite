@@ -1,0 +1,21 @@
+# dsh-workbuddy bundle patch: one host row over the profile.
+# The row name resolves from the profile's own node_modules where
+# `dsh plugin --profile <name> add <path>` installed this package.
+#
+# 默认挂两条路由：国内版 workbuddy + 国际版 workbuddy-global。两个版本各自
+# 一份账号态、各自登录，互不影响；只用一个版本就把另一条删掉。
+#
+# 每条路由的键：
+#   provider     provider 路由名（模型选择器里显示 <provider>/<model>）
+#   realm        cn = 国内版（copilot.tencent.com）；global = 国际版（www.workbuddy.ai）
+#   displayName  选择器里显示的名字；留空按版本给（WorkBuddy / WorkBuddy AI）
+#   tokenFile    账号态文件；留空 = 国内版 workbuddy-auth.json / 国际版 workbuddy-auth-global.json
+- insert:
+    - id: workbuddy
+      name: dsh-workbuddy
+      config:
+        routes:
+          - provider: workbuddy
+            realm: cn
+          - provider: workbuddy-global
+            realm: global

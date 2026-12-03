@@ -1,0 +1,6 @@
+node_modules/
+.workbuddy-ai/
+.research/
+*.log
+workbuddy-auth*.json
+.DS_Store
