@@ -144,8 +144,8 @@ test('工具定义：profile 云端失败退本地缓存；缺登录时报人话
     // 结构自检：render 是函数、schema 是对象根
     assert.equal(typeof readTool.output.render, 'function')
     assert.equal(readTool.output.schema.type, 'object')
-    assert.equal(readTool.parameters.scope.required, true)
-    assert.equal(searchTool.parameters.query.required, true)
+    assert.deepEqual(readTool.parameters.required, ['scope'])
+    assert.deepEqual(searchTool.parameters.required, ['query'])
 
     const out = await readTool.execute({ scope: 'profile' }, {})
     assert.equal(out.source, 'local-cache')
