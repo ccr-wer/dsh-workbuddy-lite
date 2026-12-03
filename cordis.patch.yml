@@ -12,7 +12,7 @@
 #   tokenFile    账号态文件；留空 = 国内版 workbuddy-auth.json / 国际版 workbuddy-auth-global.json
 - insert:
     - id: workbuddy
-      name: dsh-workbuddy
+      name: dsh-workbuddy-lite
       config:
         routes:
           - provider: workbuddy

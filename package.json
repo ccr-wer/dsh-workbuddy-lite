@@ -1,5 +1,5 @@
 {
-  "name": "dsh-workbuddy",
+  "name": "dsh-workbuddy-lite",
   "version": "0.1.0",
   "description": "把腾讯 WorkBuddy 账号与三家订阅（ChatGPT / Claude / Gemini）接进 DeepSeek Harness，设置页一键登录、一键导入、额度可见。Bring WorkBuddy accounts and your paid subscriptions into DeepSeek Harness.",
   "type": "module",
@@ -52,5 +52,13 @@
   "peerDependencies": {
     "@deepseek-ai/dsh-llm": ">=0.2.1"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ccr-wer/dsh-workbuddy.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ccr-wer/dsh-workbuddy/issues"
+  },
+  "homepage": "https://github.com/ccr-wer/dsh-workbuddy#readme"
 }

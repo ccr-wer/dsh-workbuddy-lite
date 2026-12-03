@@ -11,6 +11,8 @@
 
 不需要 API Key、不需要中转进程——插件直接实现 dsh 的 `LlmAdapter`，登录后模型直接出现在模型选择器里，导入即热更新。本项目只面向已有合法账号/订阅的用户，请遵守各服务条款。
 
+安装：`dsh plugin add dsh-workbuddy-lite`（npm 包名）。
+
 ## 功能
 
 **模型接入**
