@@ -6,7 +6,7 @@
  * WorkBuddy 桌面端登录态只显示检测状态；API Key 一律交给 dsh 原生「模型」页。
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-workbuddy',
+  id: 'dsh-workbuddy-lite',
   factory: require => {
     const module = { exports: {} }
     const exports = module.exports
