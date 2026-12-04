@@ -64,10 +64,18 @@ test('buildAuthorizeUrl：PKCE challenge 与 verifier 配对（三家通用）',
   }
 })
 
-test('buildAuthorizeUrl：claude 用固定回调页，gemini 带 offline/consent', () => {
-  const claude = new URL(buildAuthorizeUrl('claude', OAUTH_PROVIDERS.claude.redirectUri).authUrl)
+test('buildAuthorizeUrl：claude 走本机 loopback 回调（带 code=true），gemini 带 offline/consent', () => {
+  // 与 Claude Code 官方 CLI 一致：默认本机回调，端口按平台固定。
+  assert.equal(OAUTH_PROVIDERS.claude.mode, 'callback')
+  assert.equal(OAUTH_PROVIDERS.claude.callbackPath, '/callback')
+  assert.equal(OAUTH_PROVIDERS.claude.redirectHost, 'localhost')
+  assert.deepEqual(OAUTH_PROVIDERS.claude.ports, [process.platform === 'win32' ? 45454 : 54545])
+  assert.equal(OAUTH_PROVIDERS.claude.fallbackPaste, true)
+
+  const claude = new URL(buildAuthorizeUrl('claude', 'http://localhost:45454/callback').authUrl)
   assert.equal(claude.origin + claude.pathname, 'https://claude.ai/oauth/authorize')
-  assert.equal(claude.searchParams.get('redirect_uri'), 'https://platform.claude.com/oauth/code/callback')
+  assert.equal(claude.searchParams.get('redirect_uri'), 'http://localhost:45454/callback')
+  assert.equal(claude.searchParams.get('code'), 'true')
 
   const gemini = new URL(buildAuthorizeUrl('gemini', 'http://127.0.0.1:9/oauth-callback').authUrl)
   assert.equal(gemini.origin + gemini.pathname, 'https://accounts.google.com/o/oauth2/v2/auth')
@@ -173,10 +181,12 @@ test('createOAuthLogin：codex 兑换请求是 form-encoded，字段齐全', asy
   await oauthLogin.dispose()
 })
 
-test('createOAuthLogin：claude 粘贴模式，state 校验 + JSON 兑换 + 自动导入', async () => {
+test('createOAuthLogin：claude 回调端口被占 → 自动退回粘贴模式（state 校验 + JSON 兑换 + 自动导入）', async () => {
   let captured = null
   const imported = []
   const oauthLogin = createOAuthLogin({
+    // 模拟 45454 被别的程序占用：回调服务起不来
+    startServer: async () => { throw new Error('Claude Pro / Max 的回调端口全部被占用（45454），无法发起登录') },
     fetchImpl: mockFetch((url, init) => {
       captured = { url: String(url), body: init.body, headers: init.headers }
       return { status: 200, body: { access_token: 'cl-at', refresh_token: 'cl-rt', expires_in: 7200 } }
@@ -185,7 +195,10 @@ test('createOAuthLogin：claude 粘贴模式，state 校验 + JSON 兑换 + 自�
   })
   const out = await oauthLogin.startLogin('claude')
   assert.equal(out.ok, true)
+  assert.equal(out.mode, 'paste')
   assert.equal(out.manual, true)
+  // 退回粘贴模式时用托管回调页，而不是 localhost
+  assert.equal(new URL(out.loginUrl).searchParams.get('redirect_uri'), 'https://platform.claude.com/oauth/code/callback')
 
   const state = new URL(out.loginUrl).searchParams.get('state')
 
@@ -214,6 +227,53 @@ test('createOAuthLogin：claude 粘贴模式，state 校验 + JSON 兑换 + 自�
   const status = oauthLogin.loginStatus('claude')
   assert.equal(status.pending, false)
   assert.equal(status.result?.ok, true)
+  await oauthLogin.dispose()
+})
+
+test('createOAuthLogin：claude 本机回调全链路（localhost 回调 + JSON 兑换 + 自动导入）', async () => {
+  let captured = null
+  const imported = []
+  const oauthLogin = createOAuthLogin({
+    // 真实回调服务，但用随机端口，避免测试里抢 45454
+    startServer: (opts) => startCallbackServer({ ...opts, ports: [0] }),
+    fetchImpl: mockFetch((url, init) => {
+      captured = { url: String(url), body: init.body }
+      return { status: 200, body: { access_token: 'cl-at', refresh_token: 'cl-rt', expires_in: 7200 } }
+    }),
+    onImport: (provider, credentials) => { imported.push({ provider, credentials }) },
+  })
+  const out = await oauthLogin.startLogin('claude')
+  assert.equal(out.ok, true)
+  assert.equal(out.mode, 'callback')
+  assert.equal(out.manual, false)
+
+  const authUrl = new URL(out.loginUrl)
+  const redirect = authUrl.searchParams.get('redirect_uri')
+  // 对外声明的回调必须是 localhost（和官方 CLI 一致），路径 /callback
+  assert.match(redirect, /^http:\/\/localhost:\d+\/callback$/)
+  assert.equal(authUrl.searchParams.get('code'), 'true')
+
+  const state = authUrl.searchParams.get('state')
+  const port = new URL(redirect).port
+  // 浏览器回来：带上 code 与 state
+  const res = await fetch(`http://127.0.0.1:${port}/callback?code=real-claude-code&state=${encodeURIComponent(state)}`)
+  assert.equal(res.status, 200)
+  assert.match(await res.text(), /授权成功/)
+  await new Promise((r) => setTimeout(r, 80))
+
+  const status = oauthLogin.loginStatus('claude')
+  assert.equal(status.pending, false)
+  assert.equal(status.result?.ok, true)
+  assert.equal(imported.length, 1)
+  assert.equal(imported[0].credentials.accessToken, 'cl-at')
+
+  // 兑换请求：JSON + 与授权时一致的 redirect_uri + state
+  assert.equal(captured.url, 'https://platform.claude.com/v1/oauth/token')
+  const body = JSON.parse(captured.body)
+  assert.equal(body.grant_type, 'authorization_code')
+  assert.equal(body.code, 'real-claude-code')
+  assert.equal(body.redirect_uri, redirect)
+  assert.equal(body.state, state)
   await oauthLogin.dispose()
 })
 

@@ -223,3 +223,21 @@ test('mountMemoryTools：没有 inject 时安全返回 false；有 inject 时走
   assert.equal(mountMemoryTools(ctxBroken, { getAuths: () => [], logger: { warn: () => {}, info: () => {} } }), true)
   assert.equal(calls, 2)
 })
+
+test('render 带出处：模型能看到 source / path / chars，而不是只有正文', async () => {
+  const [read] = createMemoryToolDefinitions({ getAuths: () => [] })
+  const value = {
+    scope: 'project',
+    source: 'local',
+    path: 'D:/ws/.workbuddy-ai/memory/2026-12-04.md',
+    text: '正文内容',
+  }
+  const [part] = read.output.render({}, value)
+  assert.equal(part.type, 'text')
+  assert.match(part.text, /^\[source=local · path=.*2026-12-04\.md · chars=4\]/)
+  assert.match(part.text, /正文内容$/)
+
+  // 没有 path 的情况（云端档案）不出现空字段
+  const [cloudPart] = read.output.render({}, { scope: 'profile', source: 'cloud', text: 'abc' })
+  assert.equal(cloudPart.text.startsWith('[source=cloud · chars=3]'), true)
+})

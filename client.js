@@ -55,7 +55,7 @@ window.__ModuleLoader__.load({
         oauthLoginOpen: '打开授权页',
         oauthLoginStarted: '已生成授权链接：点链接在浏览器完成登录，成功后这里自动导入（不需要安装官方 CLI）。',
         oauthLoginWaiting: '等待浏览器授权中…（5 分钟内有效）',
-        oauthLoginManual: 'Claude 是粘贴模式：在浏览器完成授权后，页面会显示一串授权码（形如 xxx#yyy），把整串粘贴到下面提交。',
+        oauthLoginManual: '本机回调端口被占用，已切到粘贴模式：在浏览器登录并同意后，页面会显示一串授权码（形如 xxx#yyy），复制后粘贴到下面提交。',
         oauthLoginPastePh: '粘贴授权码（xxx#yyy 或完整回调链接）',
         oauthLoginSubmit: '提交授权码',
         oauthLoginDone: '{name} 登录成功，已自动导入订阅',
@@ -132,7 +132,7 @@ window.__ModuleLoader__.load({
         oauthLoginOpen: 'Open authorization page',
         oauthLoginStarted: 'Authorization link is ready: open it and sign in in the browser — the subscription is imported automatically when done (no CLI install needed).',
         oauthLoginWaiting: 'Waiting for browser authorization… (valid for 5 minutes)',
-        oauthLoginManual: 'Claude uses a paste flow: after authorizing in the browser, a code (like xxx#yyy) is shown — paste the whole string below.',
+        oauthLoginManual: 'The local callback port is busy, so this fell back to the paste flow: sign in and approve in the browser, then copy the code (like xxx#yyy) shown on the page and paste it below.',
         oauthLoginPastePh: 'Paste the authorization code (xxx#yyy or the full callback URL)',
         oauthLoginSubmit: 'Submit code',
         oauthLoginDone: '{name} signed in and imported',
@@ -337,6 +337,10 @@ window.__ModuleLoader__.load({
           if (!out.ok) { setMsg({ ok: false, text: out.error ?? t('error') }); return }
           setSubLogin({ provider, mode: out.mode, manual: Boolean(out.manual), loginUrl: out.loginUrl })
           setMsg({ ok: true, text: out.manual ? t('oauthLoginManual') : t('oauthLoginStarted') })
+          // 直接拉起浏览器，省掉再点一次「打开授权页」；被拦截时下面还有链接可点。
+          if (out.loginUrl) {
+            try { window.open(out.loginUrl, '_blank', 'noopener,noreferrer') } catch { /* 忽略：留给手动链接 */ }
+          }
         } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
         finally { setBusy(false) }
       }
@@ -576,17 +580,22 @@ window.__ModuleLoader__.load({
                   ),
                 )
               }),
-          // 回调模式（Codex / Gemini）：给授权链接；粘贴模式（Claude）：给输入框
-          subLogin && h('div', { className: 'wb-row-sub' },
+          // 回调模式（三家默认）：给授权链接；粘贴模式（仅 Claude 端口被占时的兜底）：先给链接再给输入框
+          subLogin && h('div', { className: 'wb-row-sub', style: { display: 'block', marginTop: '6px' } },
             subLogin.manual
-              ? h('div', { style: { display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' } },
-                  h('input', {
-                    className: 'wb-input', style: { flex: '1', minWidth: '240px' },
-                    placeholder: t('oauthLoginPastePh'), value: pasteCode,
-                    onChange: (e) => setPasteCode(e.target.value),
-                    onKeyDown: (e) => { if (e.key === 'Enter' && pasteCode.trim()) void submitPasteCode() },
-                  }),
-                  h('button', { className: 'wb-btn wb-btn-primary', disabled: busy || !pasteCode.trim(), onClick: submitPasteCode }, t('oauthLoginSubmit')),
+              ? h('div', {},
+                  h('div', { style: { marginBottom: '6px' } },
+                    h('a', { href: subLogin.loginUrl, target: '_blank', rel: 'noreferrer' }, t('oauthLoginOpen')),
+                    ` · ${t('oauthLoginManual')}`),
+                  h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+                    h('input', {
+                      className: 'wb-input', style: { flex: '1', minWidth: '240px' },
+                      placeholder: t('oauthLoginPastePh'), value: pasteCode,
+                      onChange: (e) => setPasteCode(e.target.value),
+                      onKeyDown: (e) => { if (e.key === 'Enter' && pasteCode.trim()) void submitPasteCode() },
+                    }),
+                    h('button', { className: 'wb-btn wb-btn-primary', disabled: busy || !pasteCode.trim(), onClick: submitPasteCode }, t('oauthLoginSubmit')),
+                  ),
                 )
               : h('span', {},
                   h('a', { href: subLogin.loginUrl, target: '_blank', rel: 'noreferrer' }, t('oauthLoginOpen')),
