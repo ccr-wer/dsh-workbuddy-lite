@@ -71,7 +71,10 @@ test('publicAccount 绝不泄露 token', () => {
     credentials: { accessToken: 'SECRET', refreshToken: 'SECRET2', expiresAt: 1, plan: 'pro' },
   })
   assert.equal(JSON.stringify(row).includes('SECRET'), false)
-  assert.equal(row.canRefresh, false) // claude 由官方 CLI 管
+  // Claude 现在自己刷新（access token 只有 8 小时），不再要求用户每天重导一次。
+  assert.equal(row.canRefresh, true)
+  assert.equal(row.plan, 'pro')
+  assert.equal(row.planLabel, 'Pro')
 })
 
 test('tokenDue 提前 30 秒判定过期', () => {

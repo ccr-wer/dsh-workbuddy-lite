@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildBody, mergeHeaders, sanitizeBrand } from '../lib/adapter.js'
+import { buildBody, explainReject, mergeHeaders, sanitizeBrand } from '../lib/adapter.js'
 
 test('sanitizeBrand 把 DeepSeek Harness 换掉，别的字一字不动', async () => {
   assert.equal(sanitizeBrand('You are an AI agent powered by DeepSeek Harness.'), 'You are an AI agent powered by WorkBuddy.')
@@ -186,4 +186,26 @@ test('buildBody 图片块：没有解析器时给人话报错，不静默丢图'
     }),
     /没有可用的图片解析器/,
   )
+})
+
+test('explainReject：11166 模型下线 → 点出替代模型并保留原文', () => {
+  const detail = JSON.stringify({
+    code: 11166,
+    msg: 'model [gemini-4-argon] is offline since 2026-12-03 (replacement: gemini-3.5-flash)',
+    requestId: 'a031eee1c856e1ef2092205786153ef3',
+  })
+  const text = explainReject(400, detail, 'C:/tmp/reject.json', 'gemini-4-argon')
+  assert.match(text, /HTTP 400/)
+  assert.match(text, /gemini-4-argon/)          // 原文保留
+  assert.match(text, /上游建议换成 gemini-3\.5-flash/) // 提炼出替代模型
+  assert.match(text, /已经被上游下线/)
+  assert.match(text, /reject\.json/)            // 落盘路径
+})
+
+test('explainReject：11128 渠道校验给可操作提示；非 JSON 原文不动', () => {
+  const blocked = explainReject(400, JSON.stringify({ code: 11128, msg: 'blocked' }))
+  assert.match(blocked, /渠道校验拦截/)
+
+  const plain = explainReject(502, 'Bad Gateway', undefined)
+  assert.equal(plain, 'WorkBuddy 上游拒绝了请求（HTTP 502）：Bad Gateway')
 })

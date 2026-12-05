@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
       zh: {
         nav: 'Agent 模型',
         title: '用订阅账号接入 Agent 模型',
-        intro: '把你已经付费的 ChatGPT / Claude / Gemini 订阅接进 dsh。先在本机登录对应官方 CLI，再在这里一键导入 —— 不需要 API Key。WorkBuddy 国内/国际版默认已启用，桌面版登录态也会在这里显示。',
+        intro: '把你自己的 ChatGPT / Claude / Gemini 订阅接进 dsh，模型清单按账号真实权限拉取。先在本机登录对应官方 CLI，或直接用下面的「一键登录」，不需要 API Key。WorkBuddy 国内/国际版默认已启用，桌面版登录态也会在这里显示。',
         step1: '1 · 本机已登录的订阅',
         discover: '重新扫描',
         noCandidates: '没发现可导入的 CLI 订阅。请先登录：Codex 用 `codex login`，Claude 用 `claude login`，Gemini 用 `gemini auth login`（或直接用上面的一键登录）。',
@@ -36,6 +36,17 @@ window.__ModuleLoader__.load({
         emptySubs: '还没导入订阅账号。上面扫到后点「导入」即可。',
         models: '模型：{n} 个',
         remove: '移除',
+        planTag: '套餐',
+        planUnknown: '未识别',
+        usableCount: '可用 {a} / {b}',
+        refreshModels: '刷新模型',
+        refreshingModels: '探测中…',
+        modelLocked: '需 {t}',
+        modelUsable: '可用',
+        modelsEmpty: '还没探测到模型，点「刷新模型」重试。',
+        probedAt: '更新于 {t}',
+        planLockedHint: '灰掉的型号当前套餐不含：Opus 需 Pro，Fable 需 Max。升级后点「刷新模型」即可解锁。',
+        upgradePlan: '升级套餐',
         loading: '读取中…',
         error: '加载失败：{e}',
         staleBackend: '后端还是旧版本：请完全退出 dsh 再重新启动。只刷新设置页不会重载插件后端。',
@@ -99,7 +110,7 @@ window.__ModuleLoader__.load({
       en: {
         nav: 'Agent models',
         title: 'Connect Agent models with subscriptions',
-        intro: 'Bring your paid ChatGPT / Claude / Gemini subscriptions into dsh. Sign in to the official CLI on this machine first, then import here — no API key needed. WorkBuddy CN/Global are on by default and desktop sign-ins are shown here too.',
+        intro: 'Bring your own ChatGPT / Claude / Gemini subscriptions into dsh — the model list is fetched from what your account can actually use. Sign in to the official CLI on this machine or use one-click sign-in below; no API key needed. WorkBuddy CN/Global are on by default and desktop sign-ins are shown here too.',
         step1: '1 · Subscriptions on this machine',
         discover: 'Rescan',
         noCandidates: 'No importable CLI subscriptions found. Sign in first: `codex login`, `claude login`, or `gemini auth login` — or use the one-click sign-in buttons above.',
@@ -113,6 +124,17 @@ window.__ModuleLoader__.load({
         emptySubs: 'No subscriptions imported yet. Import one above.',
         models: '{n} models',
         remove: 'Remove',
+        planTag: 'Plan',
+        planUnknown: 'Unknown',
+        usableCount: '{a} of {b} usable',
+        refreshModels: 'Refresh models',
+        refreshingModels: 'Probing…',
+        modelLocked: 'Needs {t}',
+        modelUsable: 'Usable',
+        modelsEmpty: 'No models detected yet — hit “Refresh models”.',
+        probedAt: 'Updated {t}',
+        planLockedHint: 'Greyed-out models are not in your plan: Opus needs Pro, Fable needs Max. Hit “Refresh models” after upgrading to unlock them.',
+        upgradePlan: 'Upgrade plan',
         loading: 'Loading…',
         error: 'Failed to load: {e}',
         staleBackend: 'Backend is still the old version: fully quit dsh and start it again. Refreshing the page does not reload the plugin backend.',
@@ -237,6 +259,31 @@ window.__ModuleLoader__.load({
       .wb-badge-credit { font-size:11px; padding:2px 8px; border-radius:999px; background:var(--dsw-success-bg, rgba(52,199,89,0.12)); color:var(--dsw-success, var(--color-text-success)); border:1px solid transparent; }
       .wb-model-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:6px; padding:8px 0 2px; }
       .wb-model-chip { font-size:11px; padding:5px 8px; border-radius:7px; border:1px solid var(--dsw-border, var(--color-border-tertiary)); color:var(--dsw-text-secondary, var(--color-text-secondary)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      /* 订阅账号卡：与 WorkBuddy 平台卡同一套视觉（顶部状态线 + 名称 + 统计行 + 操作行） */
+      .wb-sub-card { position:relative; border:1px solid var(--dsw-border, var(--color-border-tertiary)); border-radius:12px; padding:16px; background:var(--dsw-surface-secondary, var(--color-background-secondary, transparent)); }
+      .wb-sub-on { border-top:2px solid var(--dsw-success, var(--color-text-success)); }
+      .wb-sub-off { border-top:2px solid var(--dsw-border, var(--color-border-tertiary)); opacity:0.75; }
+      .wb-sub-title { font-size:13px; font-weight:500; color:var(--dsw-text-primary, var(--color-text-primary)); margin:4px 0 -6px; }
+      .wb-sub-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+      .wb-sub-name { font-size:13px; font-weight:600; color:var(--dsw-text-primary, var(--color-text-primary)); }
+      .wb-sub-id { font-size:10px; font-family:var(--font-mono, monospace); color:var(--dsw-text-tertiary, var(--color-text-tertiary)); }
+      .wb-plan { font-size:11px; padding:2px 8px; border-radius:999px; border:1px solid var(--dsw-border, var(--color-border-tertiary)); color:var(--dsw-text-secondary, var(--color-text-secondary)); }
+      .wb-plan-free { border-color:var(--dsw-border, var(--color-border-tertiary)); }
+      .wb-plan-paid { color:var(--dsw-success, var(--color-text-success)); border-color:var(--dsw-success, var(--color-text-success)); }
+      .wb-sub-stats { display:flex; gap:16px; flex-wrap:wrap; margin-top:8px; font-size:11px; color:var(--dsw-text-secondary, var(--color-text-secondary)); }
+      .wb-sub-stats b { font-weight:600; color:var(--dsw-text-primary, var(--color-text-primary)); font-variant-numeric:tabular-nums; }
+      .wb-sub-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+      .wb-model-list { margin-top:10px; border-top:1px solid var(--dsw-border, var(--color-border-tertiary)); }
+      .wb-model-row { display:flex; align-items:center; gap:10px; padding:7px 0; border-bottom:1px solid var(--dsw-border, var(--color-border-tertiary)); }
+      .wb-model-row:last-child { border-bottom:none; }
+      .wb-model-main { flex:1; min-width:0; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+      .wb-model-name { font-size:12px; font-weight:500; color:var(--dsw-text-primary, var(--color-text-primary)); }
+      .wb-model-desc { font-size:11px; color:var(--dsw-text-tertiary, var(--color-text-tertiary)); }
+      .wb-model-state { font-size:10px; padding:1px 7px; border-radius:999px; border:1px solid var(--dsw-border, var(--color-border-tertiary)); color:var(--dsw-text-secondary, var(--color-text-secondary)); white-space:nowrap; }
+      .wb-model-ok { color:var(--dsw-success, var(--color-text-success)); border-color:var(--dsw-success, var(--color-text-success)); }
+      .wb-model-lock { color:var(--dsw-warning, var(--color-warning, #b8860b)); border-color:var(--dsw-warning, var(--color-warning, #b8860b)); }
+      .wb-model-row.is-locked .wb-model-name, .wb-model-row.is-locked .wb-model-desc { color:var(--dsw-text-tertiary, var(--color-text-tertiary)); }
+      .wb-sub-note { font-size:11px; line-height:1.6; color:var(--dsw-text-tertiary, var(--color-text-tertiary)); margin-top:8px; }
       @media (max-width:560px) { .wb-grid, .wb-usage-grid { grid-template-columns:1fr; } }
     `
     if (typeof document !== 'undefined' && !document.querySelector('style[data-plugin-css="dsh-workbuddy"]')) {
@@ -324,6 +371,18 @@ window.__ModuleLoader__.load({
           await load()
         } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
         finally { setBusy(false) }
+      }
+
+      // 重新探测套餐与可用模型：升级后解锁高档位型号。
+      const [refreshing, setRefreshing] = useState(null)
+      const refreshSub = async (account) => {
+        setRefreshing(account.id); setMsg(null)
+        try {
+          const out = await post(`/subscriptions/${encodeURIComponent(account.id)}/refresh`, {})
+          if (!out.ok) setMsg({ ok: false, text: out.error ?? t('error') })
+          await load()
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setRefreshing(null) }
       }
 
       // 三家订阅（Codex / Claude / Gemini）一键 OAuth 登录：登录即导入，不用装官方 CLI。
@@ -527,6 +586,49 @@ window.__ModuleLoader__.load({
         )
       }
 
+      // 订阅账号卡：与上面 WorkBuddy 平台卡同一套布局（状态线 / 名称+套餐 / 统计 / 操作 / 模型清单）。
+      const subCard = (account) => {
+        const list = Array.isArray(account.modelList) ? account.modelList : []
+        const usable = list.filter((m) => !m.locked)
+        const locked = list.filter((m) => m.locked)
+        const planLabel = account.planLabel || t('planUnknown')
+        const paidPlan = account.plan && account.plan !== 'free'
+        const isRefreshing = refreshing === account.id
+        const upgradeUrl = account.provider === 'claude' ? 'https://claude.ai/upgrade'
+          : account.provider === 'codex' ? 'https://chatgpt.com/pricing' : null
+        return h('div', { key: account.id, className: `wb-sub-card ${account.enabled === false ? 'wb-sub-off' : 'wb-sub-on'}` },
+          h('div', { className: 'wb-sub-head' },
+            h('span', { className: 'wb-sub-name' }, account.label),
+            h('span', { className: `wb-plan ${paidPlan ? 'wb-plan-paid' : 'wb-plan-free'}` }, `${t('planTag')} ${planLabel}`),
+            h('span', { className: 'wb-sub-id' }, `sub:${account.id.slice(0, 8)}`)),
+          h('div', { className: 'wb-sub-stats' },
+            h('span', {}, (t('usableCount')).replace('{a}', String(usable.length)).replace('{b}', String(list.length))),
+            account.expiresAt && h('span', {}, (t('expires')).replace('{t}', new Date(account.expiresAt).toLocaleString())),
+            account.probedAt && h('span', {}, (t('probedAt')).replace('{t}', new Date(account.probedAt).toLocaleString()))),
+          h('div', { className: 'wb-sub-actions' },
+            h('button', {
+              className: 'wb-btn', disabled: busy || isRefreshing,
+              onClick: () => refreshSub(account),
+            }, isRefreshing ? t('refreshingModels') : t('refreshModels')),
+            upgradeUrl && locked.length > 0 && h('a', { className: 'wb-btn', href: upgradeUrl, target: '_blank', rel: 'noreferrer' }, t('upgradePlan')),
+            h('button', { className: 'wb-btn wb-btn-danger', disabled: busy, onClick: () => removeSub(account) }, t('remove'))),
+          list.length === 0
+            ? h('div', { className: 'wb-sub-note' }, t('modelsEmpty'))
+            : h('div', { className: 'wb-model-list' }, [...usable, ...locked].map((m) => h('div', {
+                key: m.id,
+                className: `wb-model-row${m.locked ? ' is-locked' : ''}`,
+              },
+                h('div', { className: 'wb-model-main' },
+                  h('span', { className: 'wb-model-name' }, m.name || m.id),
+                  m.description && h('span', { className: 'wb-model-desc' }, m.description)),
+                h('span', {
+                  className: `wb-model-state ${m.locked ? 'wb-model-lock' : 'wb-model-ok'}`,
+                }, m.locked ? (t('modelLocked')).replace('{t}', m.tier === 'max' ? 'Max' : 'Pro') : t('modelUsable'))))),
+          account.provider === 'claude' && locked.length > 0 &&
+            h('div', { className: 'wb-sub-note' }, t('planLockedHint')),
+        )
+      }
+
       if (loading) return h('div', { className: 'wb-root' }, h('div', { className: 'wb-desc' }, t('loading')))
 
       return h('div', { className: 'wb-root' },
@@ -603,17 +705,10 @@ window.__ModuleLoader__.load({
           ),
         ),
 
-        h('div', { className: 'wb-card' },
-          h('h3', { className: 'wb-h3' }, t('step2')),
-          subs.length === 0
-            ? h('p', { className: 'wb-desc' }, t('emptySubs'))
-            : subs.map(a => h('div', { key: a.id, className: 'wb-row' },
-                h('div', { className: 'wb-row-main' },
-                  h('div', { className: 'wb-row-name' }, a.label, h('span', { className: 'wb-tag' }, `sub:${a.id.slice(0, 8)}`)),
-                  h('div', { className: 'wb-row-sub' }, (t('models')).replace('{n}', a.models?.length ?? 0))),
-                h('button', { className: 'wb-btn wb-btn-danger', disabled: busy, onClick: () => removeSub(a) }, t('remove')),
-              )),
-        ),
+        h('h3', { className: 'wb-sub-title' }, t('step2')),
+        subs.length === 0
+          ? h('div', { className: 'wb-card' }, h('p', { className: 'wb-desc' }, t('emptySubs')))
+          : subs.map(subCard),
 
         h('div', { className: 'wb-card' },
           h('div', { className: 'wb-usage-head' },

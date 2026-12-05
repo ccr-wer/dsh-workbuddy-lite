@@ -21,6 +21,8 @@ async function withServer(fn, options = {}) {
     saveSubscriptions: (next) => { accounts = next },
     applySubscriptions: (next) => appliedSubs.push(next.map((a) => a.provider)),
     fetchImpl: options.fetchImpl ?? fetch,
+    // 默认不真去问上游模型目录：单测不该依赖网络（真探测逻辑另有 claude-models 测试）。
+    probeAccount: options.probeAccount ?? (async (account) => account),
     oauthLogin: options.oauthLogin ?? null,
     workbuddyLogin: options.workbuddyLogin ?? null,
     getWorkBuddyAuth: options.getWorkBuddyAuth,
@@ -268,4 +270,42 @@ test('积分卡片 API：模型列表（未登录空列表，登录返回 id 数
     // catalog 的真实形状以 mock 为准：能取到 id 列表即可
     assert.ok(Array.isArray(out.data.models))
   }, { getWorkBuddyAuth: () => auth, fetchImpl: modelsFetch })
+})
+
+test('导入时探测模型目录；refresh 接口重新探测并落盘', async () => {
+  const probed = []
+  const probeAccount = async (account) => {
+    probed.push(account.provider)
+    return {
+      ...account,
+      plan: 'free',
+      planLabel: 'Free',
+      models: ['claude-sonnet-5-5'],
+      modelList: [
+        { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', tier: 'free', locked: false },
+        { id: 'claude-opus-5-5', name: 'Opus 5.5', tier: 'pro', locked: true },
+      ],
+      probedAt: '2026-12-05T00:00:00.000Z',
+    }
+  }
+  await withServer(async ({ call }) => {
+    const credentials = {
+      claudeAiOauth: { accessToken: 'TOK', refreshToken: 'REF', expiresAt: 2000000000000, subscriptionType: 'free' },
+    }
+    const added = await call('/subscriptions/import', 'POST', { provider: 'claude', credentials })
+    assert.equal(added.status, 200)
+    assert.equal(added.data.account.planLabel, 'Free')
+    assert.equal(added.data.account.usable, 1)
+    assert.equal(added.data.account.modelList.length, 2)
+
+    const id = added.data.account.id
+    const refreshed = await call(`/subscriptions/${id}/refresh`, 'POST', {})
+    assert.equal(refreshed.status, 200)
+    assert.equal(refreshed.data.ok, true)
+    assert.equal(refreshed.data.account.plan, 'free')
+
+    const missing = await call('/subscriptions/nope/refresh', 'POST', {})
+    assert.equal(missing.status, 404)
+  }, { probeAccount })
+  assert.deepEqual(probed, ['claude', 'claude'])
 })

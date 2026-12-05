@@ -95,3 +95,18 @@ test('fetchModels：重名模型按 id 消歧（-free / -sg 后缀），不出�
     clearModelCache()
   }
 })
+
+test('markModelOffline：被上游判下线的模型不再出现在目录里（其余照旧）', async () => {
+  const { markModelOffline } = await import('../lib/catalog.js')
+  clearModelCache()
+  markModelOffline('glm-5.3')
+  const restore = stubFetch(async () => ({ ok: true, json: async () => catalogBody }))
+  try {
+    const models = await fetchModels({ realm: 'cn', auth: { accessToken: 'a.b.c', uid: 'u-1' }, force: true })
+    assert.equal(models.some((m) => m.id === 'glm-5.3'), false)
+    assert.equal(models.some((m) => m.id === 'deepseek-v4.1-flash'), true)
+  } finally {
+    restore()
+    clearModelCache()
+  }
+})
