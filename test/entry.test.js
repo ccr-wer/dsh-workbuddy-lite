@@ -34,8 +34,11 @@ test('apply 按配置注册每条路由的 adapter，并返回各自的账号态
       routes: [{ provider: 'workbuddy', realm: 'cn' }, { provider: 'workbuddy-global', realm: 'global' }],
     })
 
-    assert.deepEqual(registered.map((r) => r.providers), [['workbuddy'], ['workbuddy-global']])
-    assert.equal(registered.length, 2)
+    assert.deepEqual(registered.map((r) => r.providers), [
+      ['workbuddy'], ['workbuddy-global'],
+      ['trae-cn', 'trae-global'], ['qoder-cn', 'qoder-global'],
+    ])
+    assert.equal(registered.length, 4)
     assert.equal(accounts.length, 2)
 
     // 两条路由各自一份账号态，绝不串号。

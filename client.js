@@ -81,6 +81,31 @@ window.__ModuleLoader__.load({
         cardAccounts: '账号',
         cardModels: '模型',
         cardCredits: '剩余积分',
+        ideLoginBtn: '登录',
+        ideRefreshBtn: '刷新模型',
+        ideRefreshUsage: '刷新额度',
+        ideUsageFail: '额度读取失败',
+        ideDetails: '详情',
+        ideAddAccount: '添加账号',
+        ideAddDesktop: '到桌面端登录',
+        ideAccount: '账号',
+        ideUid: 'UID',
+        ideExhausted: '额度已用完',
+        ideCurrent: '当前',
+        ideSwitch: '切换过来',
+        ideRetry: '重试',
+        ideActionFail: '操作失败',
+        ideSwitched: '已切换账号',
+        ideRetried: '已重置额度状态',
+        ideRemoved: '账号已移除',
+        ideDesktopReadonly: 'TRAE 登录态来自桌面端，请在桌面端退出登录',
+        ideFromDesktop: '登录态来自本机桌面端',
+        ideLoginOk: '已登录：{n}',
+        ideLoginExpired: '登录已过期，请重新发起',
+        ideLoginOpen: '打开授权页面',
+        ideLoginWaiting: '等待浏览器中完成登录…',
+        ideTraeHint: 'TRAE 两个版本共用同一套 SOLO 协议。国内版读桌面端登录态；国际版受账号档位影响，部分账号只能走 Auto，模型列表可能只有一个测试项。模型选择器里的 provider 名是 trae-cn / trae-global。',
+        ideQoderHint: 'Qoder 走官方设备授权，token 只存在本机 dsh 目录（0600）。这里按账号体系 / openapi 网关区分，不按 GitHub、Google、邮箱等登录方式贴「国内版 / 国际版」标签；两套账号不通用。模型选择器里的 provider 名是 qoder-cn / qoder-global。',
         addAccount: '添加账号',
         upgrade: '续费',
         renew: '续期',
@@ -169,6 +194,31 @@ window.__ModuleLoader__.load({
         cardAccounts: 'Accounts',
         cardModels: 'Models',
         cardCredits: 'Credits left',
+        ideLoginBtn: 'Sign in',
+        ideRefreshBtn: 'Refresh models',
+        ideRefreshUsage: 'Refresh credits',
+        ideUsageFail: 'Could not read credits',
+        ideDetails: 'Details',
+        ideAddAccount: 'Add account',
+        ideAddDesktop: 'Sign in on desktop',
+        ideAccount: 'Account',
+        ideUid: 'UID',
+        ideExhausted: 'Quota exhausted',
+        ideCurrent: 'Current',
+        ideSwitch: 'Switch to this',
+        ideRetry: 'Retry',
+        ideActionFail: 'Action failed',
+        ideSwitched: 'Account switched',
+        ideRetried: 'Quota status reset',
+        ideRemoved: 'Account removed',
+        ideDesktopReadonly: 'TRAE sign-in comes from the desktop app; sign out there',
+        ideFromDesktop: 'Signed in via desktop app',
+        ideLoginOk: 'Signed in: {n}',
+        ideLoginExpired: 'Sign-in expired, please retry',
+        ideLoginOpen: 'Open authorization page',
+        ideLoginWaiting: 'Waiting for browser sign-in…',
+        ideTraeHint: 'Both TRAE editions share the SOLO protocol. CN reuses the desktop sign-in; the global edition may expose only an Auto test model on some plans. Providers: trae-cn / trae-global.',
+        ideQoderHint: 'Qoder uses official device authorization; tokens stay in your local dsh home (0600). Accounts are grouped by account system / openapi gateway, not by GitHub, Google or email sign-in. Providers: qoder-cn / qoder-global.',
         addAccount: 'Add account',
         upgrade: 'Upgrade',
         renew: 'Renew',
@@ -528,6 +578,165 @@ window.__ModuleLoader__.load({
         if (opening && which === 'models' && !wbModels[realm]) void loadModels(realm)
       }
 
+      // TRAE / Qoder 平台卡：与上面 WorkBuddy 卡同一套视觉，排在它下面。
+      const [idePlatforms, setIdePlatforms] = useState([])
+      const [ideLogin, setIdeLogin] = useState(null) // { id, token, loginUrl }
+      const [ideFold, setIdeFold] = useState({}) // { [platformId]: 'accounts' | 'models' | null }
+      const [ideModels, setIdeModels] = useState({}) // { [platformId]: { models, error } }
+      const [ideUsage, setIdeUsage] = useState({})   // { [platformId]: { usage, at, error } }
+      const loadIdePlatforms = useCallback(async () => {
+        try {
+          const data = await api('/ide/platforms')
+          setIdePlatforms(data.platforms ?? [])
+        } catch { /* 网络抖动：保留旧数据 */ }
+      }, [])
+      useEffect(() => { void loadIdePlatforms() }, [loadIdePlatforms])
+
+      useEffect(() => {
+        if (!ideLogin?.token) return undefined
+        let stopped = false
+        const poll = async () => {
+          try {
+            const out = await api(`/ide/login?id=${encodeURIComponent(ideLogin.id)}&token=${encodeURIComponent(ideLogin.token)}`)
+            if (stopped) return
+            if (out.kind === 'ok') {
+              setIdeLogin(null)
+              setMsg({ ok: true, text: (t('ideLoginOk')).replace('{n}', out.name ?? out.uid ?? '') })
+              await loadIdePlatforms()
+              return
+            }
+            if (out.kind === 'expired') {
+              setIdeLogin(null)
+              setMsg({ ok: false, text: out.message ?? t('ideLoginExpired') })
+            }
+          } catch { /* 继续轮询 */ }
+        }
+        const timer = setInterval(() => { void poll() }, 2500)
+        return () => { stopped = true; clearInterval(timer) }
+      }, [ideLogin?.token, ideLogin?.id, loadIdePlatforms])
+
+      const startIdeLogin = async (id) => {
+        setBusy(true); setMsg(null)
+        try {
+          const out = await post('/ide/login', { id })
+          if (!out.ok) throw new Error(out.error ?? 'unknown')
+          setIdeLogin({ id, token: out.token, loginUrl: out.authUrl })
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+      const refreshIde = async (id) => {
+        setBusy(true); setMsg(null)
+        try {
+          await post('/ide/refresh', { id })
+          setIdeModels((prev) => ({ ...prev, [id]: undefined }))
+          await loadIdePlatforms()
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+
+      const refreshIdeUsage = async (id) => {
+        setBusy(true); setMsg(null)
+        try {
+          const out = await api(`/ide/usage?id=${encodeURIComponent(id)}`)
+          if (!out.ok) throw new Error(out.error ?? t('ideUsageFail'))
+          setIdeUsage((prev) => ({ ...prev, [id]: { usage: out.usage, at: out.at, error: null } }))
+          setIdePlatforms((prev) => prev.map((p) => p.id === id ? { ...p, usage: out.usage } : p))
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+
+      const toggleIdeFold = (id, which) => {
+        const opening = ideFold[id] !== which
+        setIdeFold((prev) => ({ ...prev, [id]: opening ? which : null }))
+        if (opening && which === 'models' && !ideModels[id]) {
+          void api(`/ide/models?id=${encodeURIComponent(id)}`)
+            .then((data) => setIdeModels((prev) => ({ ...prev, [id]: { models: data.models ?? [] } })))
+            .catch((e) => setIdeModels((prev) => ({ ...prev, [id]: { models: [], error: String(e.message ?? e) } })))
+        }
+      }
+
+      const ideAccountAction = async (id, accountId, action) => {
+        setBusy(true); setMsg(null)
+        try {
+          const out = await post('/ide/accounts', { id, accountId, action })
+          if (!out.ok) throw new Error(out.error ?? t('ideActionFail'))
+          setMsg({ ok: true, text: t(action === 'activate' ? 'ideSwitched' : action === 'retry' ? 'ideRetried' : 'ideRemoved') })
+          setIdeModels((prev) => ({ ...prev, [id]: undefined }))
+          await loadIdePlatforms()
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setBusy(false) }
+      }
+
+      const ideCard = (p) => {
+        const on = Boolean(p.connected)
+        const waiting = ideLogin?.id === p.id
+        const accounts = p.accounts ?? []
+        const models = ideModels[p.id]
+        const credit = ideUsage[p.id] ? ideUsage[p.id].usage : p.usage
+        const payUrl = p.id === 'trae-cn' ? 'https://www.trae.cn/account/subscription'
+          : p.id === 'trae-global' ? 'https://www.trae.ai/account/subscription'
+            : p.id === 'qoder-cn' ? 'https://qoder.com.cn/pricing' : 'https://qoder.com/pricing'
+        return h('div', { key: p.id, className: `wb-pcard ${on ? 'wb-pcard-on' : 'wb-pcard-off'}` },
+          h('div', { className: 'wb-phead' },
+            h('div', {},
+              h('div', { className: 'wb-pname' }, p.label),
+              h('div', { className: 'wb-psub' }, `${p.kind === 'trae' ? '字节跳动' : '阿里云'} · ${p.realm}`),
+              h('div', { className: 'wb-psub' }, p.hint)),
+            h('span', { className: on ? 'wb-st wb-st-ok' : 'wb-st wb-st-off' }, on ? t('connected') : t('notConnected'))),
+          h('div', { className: 'wb-pstats' },
+            h('span', {}, `${t('cardAccounts')} `, h('b', {}, `${accounts.length ? 1 : 0}/${accounts.length || 1}`)),
+            h('span', {}, `${t('cardModels')} `, h('b', {}, on ? String(p.modelCount ?? '—') : '—')),
+            credit && h('span', {}, `${credit.label} `, h('b', { className: 'wb-pcredits' }, credit.value))),
+          h('div', { className: 'wb-pactions' },
+            h('button', {
+              className: 'wb-btn wb-btn-primary', disabled: busy || waiting || p.kind !== 'qoder',
+              onClick: () => startIdeLogin(p.id),
+            }, p.kind === 'trae' ? t('ideAddDesktop') : t('ideAddAccount')),
+            on && h('button', { className: 'wb-btn', disabled: busy, onClick: () => refreshIde(p.id) }, t('ideRefreshBtn')),
+            on && h('button', { className: 'wb-btn', disabled: busy, onClick: () => refreshIdeUsage(p.id) }, t('ideRefreshUsage')),
+            h('a', { className: 'wb-btn', href: payUrl, target: '_blank', rel: 'noreferrer' }, t('upgrade')),
+            h('button', { className: 'wb-fold-toggle', onClick: () => toggleIdeFold(p.id, 'accounts') },
+              ideFold[p.id] === 'accounts' ? '▾ ' : '▸ ', t('foldAccounts'), ` (${accounts.length})`),
+            h('button', { className: 'wb-fold-toggle', onClick: () => toggleIdeFold(p.id, 'models') },
+              ideFold[p.id] === 'models' ? '▾ ' : '▸ ', t('foldModels'), on ? ` (${p.modelCount ?? '—'})` : '')),
+          waiting && ideLogin?.loginUrl && h('div', { className: 'wb-psub' },
+            h('a', { href: ideLogin.loginUrl, target: '_blank', rel: 'noreferrer' }, t('ideLoginOpen')),
+            ` · ${t('ideLoginWaiting')}`),
+          p.error && h('div', { className: 'wb-psub' }, p.error),
+
+          ideFold[p.id] === 'accounts' && (accounts.length === 0
+            ? h('div', { className: 'wb-acct-row' }, h('span', { className: 'wb-psub' }, t('noCandidates')))
+            : accounts.map((a) => h('div', { key: a.id, className: 'wb-acct-row' },
+                h('span', { className: 'wb-acct-name' }, a.name ?? a.uid ?? t('ideAccount')),
+                a.uid && h('span', { className: 'wb-psub' }, `${t('ideUid')} ${a.uid}`),
+                a.status === 'exhausted' && h('span', { className: 'wb-badge-credit' }, t('ideExhausted')),
+                a.active && h('span', { className: 'wb-badge-today' }, t('ideCurrent')),
+                h('div', { className: 'wb-row-actions', style: { marginLeft: 'auto' } },
+                  !a.active && a.status === 'ok' && h('button', {
+                    className: 'wb-btn wb-btn-primary', disabled: busy,
+                    onClick: () => ideAccountAction(p.id, a.id, 'activate'),
+                  }, t('ideSwitch')),
+                  a.status === 'exhausted' && h('button', {
+                    className: 'wb-btn', disabled: busy,
+                    onClick: () => ideAccountAction(p.id, a.id, 'retry'),
+                  }, t('ideRetry')),
+                  h('button', {
+                    className: 'wb-btn wb-btn-danger', disabled: busy || p.kind === 'trae',
+                    title: p.kind === 'trae' ? t('ideDesktopReadonly') : '',
+                    onClick: () => ideAccountAction(p.id, a.id, 'remove'),
+                  }, t('remove')),
+                ),
+              ))),
+
+          ideFold[p.id] === 'models' && (
+            models && models.models.length > 0
+              ? h('div', { className: 'wb-model-grid' }, models.models.map((m) =>
+                  h('span', { key: m.id, className: 'wb-model-chip', title: `${m.id} · ${m.name ?? ''}` }, m.id)))
+              : h('div', { className: 'wb-psub', style: { padding: '6px 0' } },
+                  models?.error ? (t('modelsLoadFail')).replace('{m}', models.error) : t('noModels')))
+        )
+      }
+
       const wbCard = (realm, meta) => {
         const info = wbCards[realm] ?? {}
         const loggedIn = Boolean(info.loggedIn)
@@ -640,6 +849,7 @@ window.__ModuleLoader__.load({
 
         wbCard('cn', { name: 'WorkBuddy 国内版', sub: '腾讯 · copilot.tencent.com', hint: t('hintCn'), paymentUrl: 'https://www.workbuddy.cn/pricing' }),
         wbCard('global', { name: 'WorkBuddy 国际版', sub: '腾讯 · workbuddy.ai', hint: t('hintGl'), paymentUrl: 'https://www.workbuddy.ai/pricing' }),
+        idePlatforms.map(ideCard),
         h('div', { className: 'wb-card' }, h('p', { className: 'wb-desc' }, t('creditHint'))),
 
         h('div', { className: 'wb-card' },
