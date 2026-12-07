@@ -1,6 +1,6 @@
 {
   "name": "dsh-workbuddy-lite",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "把腾讯 WorkBuddy 账号与三家订阅（ChatGPT / Claude / Gemini）接进 DeepSeek Harness，设置页一键登录、一键导入、额度可见。Bring WorkBuddy accounts and your paid subscriptions into DeepSeek Harness.",
   "type": "module",
   "main": "lib/index.js",
