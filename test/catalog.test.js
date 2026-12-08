@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fetchModels, clearModelCache, FALLBACK_MODELS } from '../lib/catalog.js'
+import { fetchModels, fetchCatalogReport, clearModelCache, FALLBACK_MODELS } from '../lib/catalog.js'
 
 /** 临时替换全局 fetch（fetchModels 直接用全局 fetch，不接受注入）。 */
 function stubFetch(fn) {
@@ -105,6 +105,145 @@ test('markModelOffline：被上游判下线的模型不再出现在目录里（�
     const models = await fetchModels({ realm: 'cn', auth: { accessToken: 'a.b.c', uid: 'u-1' }, force: true })
     assert.equal(models.some((m) => m.id === 'glm-5.3'), false)
     assert.equal(models.some((m) => m.id === 'deepseek-v4.1-flash'), true)
+  } finally {
+    restore()
+    clearModelCache()
+  }
+})
+
+test('fetchCatalogReport：设置页清单保留 CLI 白名单与非对话模型过滤', async () => {
+  clearModelCache()
+  const body = {
+    code: 0,
+    data: {
+      models: [
+        { id: 'glm-5.4', name: 'GLM 5.4', maxOutputTokens: 32000 },
+        { id: 'hy4flash-free', name: 'Hy4 flash', tags: ['badge:限时免费:#FF0000'], maxOutputTokens: 64000 },
+        { id: 'step-5-preview', name: 'Step-5', maxOutputTokens: 32000 },
+        { id: 'nes-image', tags: ['text-to-image'] },
+      ],
+      agents: [{ name: 'cli', models: ['glm-5.4', 'hy4flash-free', 'step-5-preview'] }],
+    },
+  }
+  const restore = stubFetch(async () => ({ ok: true, json: async () => body }))
+  try {
+    const cliModels = await fetchModels({ realm: 'cn', auth: { accessToken: 'a.b.c', uid: 'u-c' }, force: true })
+    assert.deepEqual(cliModels.map((m) => m.id), ['glm-5.4', 'hy4flash-free', 'step-5-preview'])
+
+    const { catalog } = await fetchCatalogReport({ realm: 'cn', auth: { accessToken: 'a.b.c', uid: 'u-c' } })
+    assert.deepEqual(catalog.map((m) => m.id), ['glm-5.4', 'hy4flash-free', 'step-5-preview'])
+    assert.deepEqual(catalog.map((m) => m.category), ['public', 'public', 'public'])
+  } finally {
+    restore()
+    clearModelCache()
+  }
+})
+
+/** 与 catalogBody 同构但 id 不同的目录，避免被 markModelOffline 的全局标记污染。 */
+const liveBody = {
+  code: 0,
+  data: {
+    models: [
+      { id: 'minimax-m4', name: 'MiniMax M4', maxInputTokens: 1000000, maxOutputTokens: 32000 },
+      { id: 'qwen4-max', name: 'Qwen4 Max', maxInputTokens: 131072, maxOutputTokens: 8192 },
+    ],
+    agents: [{ name: 'cli', models: ['minimax-m4', 'qwen4-max'] }],
+  },
+}
+
+test('三分类：通道外的旧版归 legacy、模式别名归 alias，其余归 public', async () => {
+  clearModelCache()
+  const body = {
+    code: 0,
+    data: {
+      models: [
+        { id: 'glm-5.4', name: 'GLM 5.4', maxOutputTokens: 32000 },
+        { id: 'auto', name: 'Auto', maxOutputTokens: 32000 },
+        { id: 'space-bunny', name: '匿名大模型', maxOutputTokens: 32000 },
+        { id: 'hy4-preview-x', name: 'Hy4 preview', labels: ['enterprise:selfhost'], maxOutputTokens: 32000 },
+        { id: 'kimi-k2.8-preview', name: 'Kimi-K2.8-Preview', maxOutputTokens: 32000 },
+        // 通道外的历史旧版：全集里已有同家族更高版本
+        { id: 'glm-5.0', name: 'GLM 5.0', maxOutputTokens: 32000 },
+        { id: 'kimi-k2.5', name: 'Kimi K2.5', maxOutputTokens: 32000 },
+        { id: 'kimi-k3.1-pro', name: 'Kimi K3.1 Pro', maxOutputTokens: 32000 },
+        { id: 'glm-6.0', name: 'GLM 6.0', maxOutputTokens: 32000 },
+      ],
+      agents: [{ name: 'cli', models: ['glm-5.4', 'auto', 'space-bunny', 'kimi-k2.8-preview'] }],
+    },
+  }
+  const restore = stubFetch(async () => ({ ok: true, json: async () => body }))
+  try {
+    const { catalog } = await fetchCatalogReport({ realm: 'cn', auth: { accessToken: 'a.b.c', uid: 'u-cat' }, force: true })
+    const byId = Object.fromEntries(catalog.map((m) => [m.id, m]))
+    assert.equal(byId['glm-5.4'].category, 'public')
+    assert.equal(byId.auto.category, 'alias')
+    assert.equal(byId['space-bunny'].category, 'public')
+    assert.equal(byId['hy4-preview-x'].category, 'public')
+    assert.equal(byId['kimi-k2.8-preview'].category, 'public')
+    assert.equal(byId['glm-5.0'].category, 'legacy')
+    assert.equal(byId['kimi-k2.5'].category, 'legacy')
+    assert.equal(byId['glm-6.0'].category, 'public')
+    assert.equal(byId['kimi-k3.1-pro'].category, 'public')
+    assert.equal(catalog.filter((m) => m.category === 'legacy').length, 2)
+    assert.equal(catalog.filter((m) => m.category === 'alias').length, 1)
+  } finally {
+    restore()
+    clearModelCache()
+  }
+})
+
+test('fetchCatalogReport：上游全挂时如实返回 fromFallback + error，不静默', async () => {
+  clearModelCache()
+  const restore = stubFetch(async () => { throw new Error('network down') })
+  try {
+    const { fetchCatalogReport } = await import('../lib/catalog.js')
+    const report = await fetchCatalogReport({ realm: 'cn', auth: { accessToken: 'a.b.c', uid: 'u-x' }, force: true })
+    assert.equal(report.fromFallback, true)
+    assert.match(String(report.error), /network down/)
+  } finally {
+    restore()
+    clearModelCache()
+  }
+})
+
+test('fetchModels：401 时调用 onUnauthorized 刷新令牌后重试成功', async () => {
+  clearModelCache()
+  let calls = 0
+  const restore = stubFetch(async (_url, init) => {
+    calls += 1
+    if (String(init.headers.Authorization).includes('stale')) {
+      return { ok: false, status: 401, json: async () => ({}) }
+    }
+    return { ok: true, json: async () => liveBody }
+  })
+  try {
+    const models = await fetchModels({
+      realm: 'cn',
+      auth: { accessToken: 'stale.token.value', uid: 'u-401' },
+      force: true,
+      onUnauthorized: async () => 'fresh.token.value',
+    })
+    assert.deepEqual(models.map((m) => m.id), ['minimax-m4', 'qwen4-max'])
+    assert.equal(calls, 3) // 主端点 401 → 备用端点 401 → 刷新后重试成功
+  } finally {
+    restore()
+    clearModelCache()
+  }
+})
+
+test('clearModelCache(realm)：只清指定 realm，不影响另一套账号体系', async () => {
+  clearModelCache()
+  let hits = 0
+  const restore = stubFetch(async () => { hits += 1; return { ok: true, json: async () => liveBody } })
+  try {
+    await fetchModels({ realm: 'cn', auth: { accessToken: 'a.b.c', uid: 'u-1' }, force: true })
+    await fetchModels({ realm: 'global', auth: { accessToken: 'a.b.c', uid: 'u-1' }, force: true })
+    assert.equal(hits, 2)
+    clearModelCache('cn')
+    await fetchModels({ realm: 'global', auth: { accessToken: 'a.b.c', uid: 'u-1' } })
+    assert.equal(hits, 2, 'global 缓存不该被清掉')
+    await fetchModels({ realm: 'cn', auth: { accessToken: 'a.b.c', uid: 'u-1' } })
+    assert.equal(hits, 3, 'cn 缓存应该被清掉并重拉')
   } finally {
     restore()
     clearModelCache()

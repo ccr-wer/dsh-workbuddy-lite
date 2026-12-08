@@ -1,0 +1,228 @@
+/**
+ * 浏览器端 bundle 的守卫测试。
+ *
+ * client.js 是「手写 ModuleLoader bundle」，没有构建步骤，也没有类型检查 ——
+ * slot 名字打错、组件返回值形状不对，只会在真机点开界面时才暴露。所以这里用
+ * 一个假 window / 假 require 把它加载起来，验两件事：
+ *   1. 注册的是真实存在的 slot 名 + 唯一的 id；
+ *   2. 回合结尾那一行的展示逻辑（模型 / token / 命中 / 额度）按口径出字。
+ */
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const source = readFileSync(join(here, '..', 'client.js'), 'utf8')
+
+/** 把 client.js 当普通脚本执行，拿到它交给 ModuleLoader 的 factory。 */
+function loadBundle() {
+  let loaded = null
+  const window = { __ModuleLoader__: { load: (spec) => { loaded = spec } } }
+  // eslint-disable-next-line no-new-func -- 就是要在沙箱里跑这个 bundle
+  new Function('window', source)(window)
+  assert.ok(loaded, 'client.js 必须调用 window.__ModuleLoader__.load')
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+    useState: (initial) => [initial, () => {}],
+    useEffect: () => {},
+    useCallback: (fn) => fn,
+  }
+  return loaded.factory((id) => {
+    if (id === 'react') return react
+    throw new Error(`unexpected require: ${id}`)
+  })
+}
+
+/** 假 ctx：只实现 client.js 真正用到的四个入口。 */
+function fakeCtx() {
+  const registrations = []
+  return {
+    registrations,
+    effect(fn) { const dispose = fn(); return () => { if (typeof dispose === 'function') dispose() } },
+    locale: { register: () => () => {}, bind: () => (key) => key },
+    slots: {
+      inject(name, fn) { return fn() },
+      register(spec, Component) {
+        registrations.push({ ...spec, Component })
+        return () => {}
+      },
+    },
+  }
+}
+
+test('client bundle：注册设置页 + 回合结尾两处，slot 名与 id 都不重复', () => {
+  const mod = loadBundle()
+  const ctx = fakeCtx()
+  mod.apply(ctx)
+
+  const names = ctx.registrations.map((r) => r.name)
+  assert.ok(names.includes('settings.section'), '设置页入口不能丢')
+  assert.ok(names.includes('conversation.chat.turnTail'), '回合结尾要挂在原生 turnTail 上')
+
+  const tail = ctx.registrations.find((r) => r.name === 'conversation.chat.turnTail')
+  assert.equal(tail.id, 'workbuddy-turn-cost', 'list slot 必须用固定 id 定址')
+  assert.equal(typeof tail.Component, 'function')
+
+  // list slot 靠 id 区分，id 重复会互相覆盖。
+  const ids = ctx.registrations.map((r) => `${r.name}#${r.id}`)
+  assert.equal(new Set(ids).size, ids.length, '注册 id 不能重复')
+})
+
+test('client bundle：只认我们接进来的 provider', () => {
+  const { isOurProvider } = loadBundle().__test__
+  for (const provider of ['workbuddy', 'workbuddy-global', 'trae-cn', 'trae-global', 'qoder-cn', 'qoder-global', 'sub:abc123']) {
+    assert.equal(isOurProvider(provider), true, `${provider} 应该算我们的`)
+  }
+  for (const provider of ['deepseek', 'openai', 'anthropic', 'workbuddy-x', '', null, undefined]) {
+    assert.equal(isOurProvider(provider), false, `${provider} 不该算我们的`)
+  }
+})
+
+const t = (key, vars) => {
+  const dict = { tcQuota: '额度', tcRemain: '余 {v}', tcHit: '命中 {p}%' }
+  let text = dict[key] ?? key
+  for (const [name, value] of Object.entries(vars ?? {})) text = text.split(`{${name}}`).join(String(value))
+  return text
+}
+
+test('回合结尾：额度差值 + 模型 + token + 命中率', () => {
+  const { costSegments } = loadBundle().__test__
+  const usage = {
+    totalTokens: 20_000,
+    outputTokens: 1_000,
+    cacheReadTokens: 15_200,
+    routes: [{ provider: 'workbuddy', model: 'DeepSeek-V3.2' }],
+  }
+  const segments = costSegments(usage, { unit: '积分', remaining: 87.5, delta: 2.5 }, t)
+  assert.deepEqual(segments.map((s) => s.text), [
+    '额度 -2.5 积分',
+    'DeepSeek-V3.2',
+    '20K tok',
+    '命中 80%',
+  ])
+  assert.match(segments[0].className, /is-spend/, '真的花了钱才用强调色')
+})
+
+test('回合结尾：只有余额（首次采样 / 快照复用）时说「余」，不编差值', () => {
+  const { costSegments } = loadBundle().__test__
+  const segments = costSegments(
+    { totalTokens: 300, outputTokens: 100, routes: [{ provider: 'qoder-cn', model: 'Qwen3-Coder' }] },
+    { unit: '额度', remaining: 1200, delta: null, stale: true },
+    t,
+  )
+  assert.equal(segments[0].text, '额度 余 1200')
+  assert.doesNotMatch(segments[0].className ?? '', /is-spend/)
+  // 没有 cacheReadTokens 就不报命中率，而不是报 0%
+  assert.deepEqual(segments.map((s) => s.text), ['额度 余 1200', 'Qwen3-Coder', '300 tok'])
+})
+
+test('回合结尾：查不到额度就整段不显示（不出现「—」占位）', () => {
+  const { costSegments } = loadBundle().__test__
+  const segments = costSegments(
+    { totalTokens: 1000, outputTokens: 200, routes: [{ provider: 'sub:xyz', model: 'claude-sonnet-4-5' }] },
+    null,
+    t,
+  )
+  assert.deepEqual(segments.map((s) => s.text), ['claude-sonnet-4-5', '1.0K tok'])
+})
+
+test('回合结尾：一轮里换了模型就去重并列，不重复画', () => {
+  const { costSegments } = loadBundle().__test__
+  const segments = costSegments({
+    totalTokens: 500,
+    outputTokens: 100,
+    routes: [
+      { provider: 'workbuddy', model: 'DeepSeek-V3.2' },
+      { provider: 'workbuddy', model: 'DeepSeek-V3.2' },
+      { provider: 'workbuddy', model: 'Kimi-K2' },
+    ],
+  }, null, t)
+  assert.equal(segments[0].text, 'DeepSeek-V3.2 + Kimi-K2')
+})
+
+test('回合结尾：不是我们的模型 / 没有路由 → 整行不画', () => {
+  const { costSegments } = loadBundle().__test__
+  assert.equal(costSegments(null, { unit: '积分', remaining: 1, delta: 0 }, t), null)
+  assert.equal(costSegments({ totalTokens: 10, outputTokens: 1 }, { unit: '积分', remaining: 1 }, t), null)
+  // 原生 DeepSeek 的回合不该被我们插一行
+  assert.equal(costSegments({
+    totalTokens: 10,
+    outputTokens: 1,
+    routes: [{ provider: 'deepseek', model: 'deepseek-v4' }],
+  }, { unit: '积分', remaining: 1, delta: 0 }, t), null)
+})
+
+test('回合结尾：token 数按 K/M 缩写，且不产生 NaN', () => {
+  const { costSegments } = loadBundle().__test__
+  const text = (usage) => costSegments(usage, null, t)?.find((s) => s.key === 'tokens')?.text
+  const base = { outputTokens: 0, routes: [{ provider: 'workbuddy', model: 'm' }] }
+  assert.equal(text({ ...base, totalTokens: 999 }), '999 tok')
+  assert.equal(text({ ...base, totalTokens: 1234 }), '1.2K tok')
+  assert.equal(text({ ...base, totalTokens: 23_400 }), '23K tok')
+  assert.equal(text({ ...base, totalTokens: 2_340_000 }), '2.3M tok')
+  assert.equal(text({ ...base, totalTokens: Number.NaN }), undefined, '脏值不显示，而不是 NaN tok')
+})
+
+test('turnTailOf：turn 上没有投影数据时安全返回 null', () => {
+  const { turnTailOf } = loadBundle().__test__
+  assert.equal(turnTailOf(undefined), null)
+  assert.equal(turnTailOf({}), null)
+  assert.equal(turnTailOf({ data: { get: () => undefined } }), null)
+  // get 抛错也不能把整条回复的 footer 拖挂
+  assert.equal(turnTailOf({ data: { get: () => { throw new Error('boom') } } }), null)
+  assert.deepEqual(
+    turnTailOf({ data: { get: () => ({ time: 1, tokenUsage: { totalTokens: 1 } }) } }),
+    { time: 1, tokenUsage: { totalTokens: 1 } },
+  )
+})
+
+test('回合结尾：组件真能渲染出这一行（不炸、结构对）', () => {
+  const mod = loadBundle()
+  const ctx = fakeCtx()
+  mod.apply(ctx)
+  const entry = ctx.registrations.find((r) => r.name === 'conversation.chat.turnTail')
+
+  // 假 turn：投影里有这一轮的用量，时间就是现在（才值得查额度）。
+  const turn = {
+    status: 'closed',
+    data: {
+      get: () => ({
+        time: Date.now(),
+        tokenUsage: {
+          totalTokens: 20_000,
+          outputTokens: 1_000,
+          cacheReadTokens: 15_200,
+          routes: [{ provider: 'workbuddy', model: 'DeepSeek-V3.2' }],
+        },
+      }),
+    },
+  }
+
+  // slot 拿到的 props 是 { turn, seq, openFile }；外层包了一层注入 ctx。
+  const outer = entry.Component({ turn, seq: 7, openFile: () => {} })
+  assert.equal(typeof outer.type, 'function')
+  const pill = outer.type(outer.props)
+
+  assert.equal(pill.type, 'span')
+  assert.equal(pill.props.className, 'wb-tc')
+  assert.ok(String(pill.props.title).includes('本回合'), 'title 要说明这一行是什么')
+  // 额度还没回来（useEffect 在测试里不跑），先显示模型 + token + 命中
+  const flat = pill.children.flat()
+  const texts = flat.map((node) => node.children?.[0]).filter((x) => typeof x === 'string')
+  assert.deepEqual(texts, ['DeepSeek-V3.2', '·', '20K tok', '·', '命中 80%'])
+})
+
+test('回合结尾：不是我们的模型时组件返回 null（不占位）', () => {
+  const mod = loadBundle()
+  const ctx = fakeCtx()
+  mod.apply(ctx)
+  const entry = ctx.registrations.find((r) => r.name === 'conversation.chat.turnTail')
+  const outer = entry.Component({
+    turn: { data: { get: () => ({ time: Date.now(), tokenUsage: { totalTokens: 5, outputTokens: 1, routes: [{ provider: 'deepseek', model: 'deepseek-v4' }] } }) } },
+    seq: 1,
+    openFile: () => {},
+  })
+  assert.equal(outer.type(outer.props), null)
+})

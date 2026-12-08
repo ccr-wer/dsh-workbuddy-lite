@@ -31,11 +31,13 @@ function sseResponse(lines) {
 async function collect(gen) {
   const chunks = []
   let text = ''
+  let usage
   for await (const chunk of gen) {
     chunks.push(chunk.type)
     if (chunk.type === 'text-delta') text += chunk.text
+    if (chunk.type === 'usage') usage = chunk.usage
   }
-  return { chunks, text }
+  return { chunks, text, usage }
 }
 
 test('Codex API Key 模式被正确排除（不是订阅）', () => {
@@ -180,10 +182,10 @@ test('DEFAULT_MODELS 覆盖三家订阅', () => {
   assert.ok(DEFAULT_MODELS.gemini.length > 0)
 })
 
-test('Claude SSE → StreamChunk', async () => {
+test('Claude SSE → StreamChunk，并上报缓存读取/写入', async () => {
   const response = sseResponse([
     'event: message_start',
-    'data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":0}}}',
+    'data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":0,"cache_read_input_tokens":800,"cache_creation_input_tokens":50}}}',
     '',
     'event: content_block_delta',
     'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"你好"}}',
@@ -194,31 +196,44 @@ test('Claude SSE → StreamChunk', async () => {
     'event: message_delta',
     'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}',
   ])
-  const { chunks, text } = await collect(parseClaudeStream(response, {}))
+  const { chunks, text, usage } = await collect(parseClaudeStream(response, {}))
   assert.equal(text, '你好世界')
   assert.ok(chunks.includes('text-delta') && chunks.includes('usage') && chunks.includes('finish'))
+  assert.equal(usage.inputTokens, 10)
+  assert.equal(usage.outputTokens, 5)
+  assert.equal(usage.cacheReadTokens, 800)
+  assert.equal(usage.cacheWriteTokens, 50)
+  assert.equal(usage.totalTokens, 865)
 })
 
-test('Responses SSE → StreamChunk', async () => {
+test('Responses SSE → StreamChunk，并上报 cached_tokens', async () => {
   const response = sseResponse([
     'data: {"type":"response.output_text.delta","output_index":0,"delta":"你"}',
     '',
     'data: {"type":"response.output_text.delta","output_index":0,"delta":"好"}',
     '',
-    'data: {"type":"response.completed","response":{"usage":{"input_tokens":8,"output_tokens":2}}}',
+    'data: {"type":"response.completed","response":{"usage":{"input_tokens":8,"output_tokens":2,"input_tokens_details":{"cached_tokens":6}}}}',
   ])
-  const { text } = await collect(parseResponsesStream(response, {}))
+  const { text, usage } = await collect(parseResponsesStream(response, {}))
   assert.equal(text, '你好')
+  assert.equal(usage.inputTokens, 2)
+  assert.equal(usage.outputTokens, 2)
+  assert.equal(usage.cacheReadTokens, 6)
+  assert.equal(usage.totalTokens, 10)
 })
 
-test('Gemini SSE → StreamChunk', async () => {
+test('Gemini SSE → StreamChunk，并上报 cachedContentTokenCount', async () => {
   const response = sseResponse([
-    'data: {"candidates":[{"content":{"parts":[{"text":"Gem"}]}}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2}}',
+    'data: {"candidates":[{"content":{"parts":[{"text":"Gem"}]}}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"cachedContentTokenCount":2}}',
     '',
     'data: {"candidates":[{"content":{"parts":[{"text":"ini"}]}}]}',
   ])
-  const { text } = await collect(parseGeminiStream(response, {}))
+  const { text, usage } = await collect(parseGeminiStream(response, {}))
   assert.equal(text, 'Gemini')
+  assert.equal(usage.inputTokens, 3)
+  assert.equal(usage.outputTokens, 2)
+  assert.equal(usage.cacheReadTokens, 2)
+  assert.equal(usage.totalTokens, 7)
 })
 
 test('订阅账号持久化：原子写与读取', () => {

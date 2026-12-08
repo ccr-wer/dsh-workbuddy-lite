@@ -8,9 +8,15 @@ import { decryptTcValue, writeOwnCredential, readOwnCredential } from '../lib/id
 import { parseTraeModels, prepareTraeBody, traeHeaders, safeModel, TRAE_AGENT_HOST } from '../lib/ide-protocol.js'
 import { traeChunksFromText, parseTraeEvent, SseState } from '../lib/ide-stream.js'
 import { describeIdePlatforms, IDE_PLATFORMS, getIdeCredential } from '../lib/ide-platforms.js'
+import { addAccount, listAccounts, removeAccount } from '../lib/ide-accounts.js'
 import { QODER, QODER_GLOBAL, buildQoderMessages, normalizeQoderToolChoice, normalizeQoderTools, parseQoderModels, qDecode, qEncode, toQoderRequest } from '../lib/qoder-protocol.js'
 import { detectUpstreamError, qoderUpstreamDetail } from '../lib/qoder-stream.js'
 import { qoderAdapterMessages } from '../lib/qoder-adapter.js'
+
+// 单测必须与本机真实桌面端登录态隔离：TRAE / Qoder 的凭据都在 %APPDATA% 下，
+// 读真实数据既慢（Qoder 要跑一次 DPAPI + PowerShell），又会让断言随机器状态变化。
+// 每个测试文件是独立进程，这里改环境变量不会影响别的文件。
+process.env.APPDATA = mkdtempSync(join(tmpdir(), 'wb-appdata-'))
 
 test('两端点按版本区分，且都是 https', () => {
   assert.equal(TRAE_AGENT_HOST['trae-cn'], 'https://trae-api-cn.mchost.guru')
@@ -188,6 +194,22 @@ test('TRAE usage 归一：prompt_tokens/completion_tokens → inputTokens/output
   assert.equal(usage.cluster, undefined)
 })
 
+test('TRAE usage 归一：prompt_tokens 扣掉缓存，避免看板重复计算', async () => {
+  const sse = [
+    'event: token_usage',
+    'data: {"prompt_tokens":1000,"completion_tokens":100,"total_tokens":1100,"cache_creation_input_tokens":50,"cache_read_input_tokens":800}',
+    '',
+  ].join('\n')
+  const chunks = []
+  for await (const c of traeChunksFromText(sse)) chunks.push(c)
+  const usage = chunks.find((c) => c.type === 'usage').usage
+  assert.equal(usage.inputTokens, 150)
+  assert.equal(usage.outputTokens, 100)
+  assert.equal(usage.cacheReadTokens, 800)
+  assert.equal(usage.cacheWriteTokens, 50)
+  assert.equal(usage.totalTokens, 1100)
+})
+
 test('TRAE usage 归一：字段缺失或非法时兜底成 0，绝不产生 NaN', async () => {
   const sse = [
     'event: token_usage',
@@ -245,7 +267,7 @@ test('Qoder 自定义 base64 编解码可逆；模型解析不过滤 enable:fals
   const plain = '{"hello":"世界","n":123}'
   assert.equal(qDecode(qEncode(plain)), plain)
   const models = parseQoderModels({ chat: [{ key: 'qfmodel', display_name: 'Flash', enable: false }] })
-  assert.deepEqual(models, [{ id: 'qfmodel', displayName: 'Flash' }])
+  assert.deepEqual(models, [{ id: 'qfmodel', displayName: 'Flash', category: 'public' }])
 })
 
 test('额度解析：TRAE total_balance 与 Qoder plan 结构都能读出来', async () => {
@@ -363,6 +385,19 @@ test('Qoder adapter 把 dsh 的 options.system 并进消息，空 messages 不�
   assert.match(req.chat_context.text.text, /你好/)
 })
 
+test('Qoder 请求使用会话级 session_id，同一会话多轮一致', () => {
+  const body = { messages: [{ role: 'user', content: '你好' }] }
+  const sessionId = '11111111-1111-4111-8111-111111111111'
+  const a = toQoderRequest(body, 'qfmodel', 'personal_standard', { sessionId })
+  const b = toQoderRequest(body, 'qfmodel', 'personal_standard', { sessionId })
+  assert.equal(a.session_id, sessionId)
+  assert.equal(a.session_id, b.session_id)
+
+  const randomA = toQoderRequest(body, 'qfmodel')
+  const randomB = toQoderRequest(body, 'qfmodel')
+  assert.notEqual(randomA.session_id, randomB.session_id)
+})
+
 test('Qoder 工具：dsh 扁平工具统一包成 function，嵌套形状保持兼容', () => {
   const flat = normalizeQoderTools([{
     name: 'read_file',
@@ -402,4 +437,200 @@ test('Qoder 工具：dsh 扁平工具统一包成 function，嵌套形状保持�
   }, 'qfmodel')
   assert.equal(none.tools, undefined)
   assert.equal(none.parameters.tool_choice, undefined)
+})
+
+test('TRAE 去重只认日期快照后缀，不再用前缀吞掉同系列变体', () => {
+  const models = parseTraeModels({
+    config_info_list: [
+      { config_source: 1, config_name: 'glm-5.3', display_config: { display_name: 'GLM 5.3' } },
+      { config_source: 1, config_name: 'glm-5.3-flash', display_config: { display_name: 'GLM 5.3 Flash' } },
+      { config_source: 1, config_name: 'kimi-k3.1-pro', display_config: { display_name: 'Kimi K3.1 Pro' } },
+      { config_source: 1, config_name: 'kimi-k3.1-pro-highspeed', display_config: { display_name: 'Kimi K3.1 Pro HS' } },
+      { config_source: 1, config_name: 'glm-5-turbo', display_config: { display_name: 'GLM 5 Turbo' } },
+      { config_source: 1, config_name: 'glm-5', display_config: { display_name: 'GLM 5' } },
+      // 日期快照仍按同一型号去重
+      { config_source: 1, config_name: 'glm-5.4-20261101', display_config: { display_name: 'GLM 5.4' } },
+      { config_source: 1, config_name: 'glm-5.4', display_config: { display_name: 'GLM 5.4' } },
+    ],
+  })
+  const ids = models.map((m) => m.id)
+  for (const id of ['glm-5.3', 'glm-5.3-flash', 'kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'glm-5', 'glm-5-turbo']) {
+    assert.ok(ids.includes(id), `${id} 被误吞了`)
+  }
+  assert.equal(ids.filter((id) => id.startsWith('glm-5.4')).length, 1)
+})
+
+test('TRAE 三分类：隐藏的旧版/重复项算 legacy，别名单列，其余 public', () => {
+  const payload = {
+    config_info_list: [
+      { config_source: 1, config_name: 'glm-5.4', display_config: { display_name: 'GLM 5.4' } },
+      { config_source: 1, config_name: 'Doubao-Seed-2.1-Pro', display_config: { display_name: 'Seed-2.1-Pro-0915' } },
+      { config_source: 1, config_name: 'Doubao-Seed-2.1-Turbo', display_config: { display_name: 'Seed-2.1-Turbo' } },
+      { config_source: 1, config_name: 'auto', display_config: { display_name: 'Auto' } },
+      { config_source: 1, config_name: 'DeepSeek-V4-Pro-Official', display_config: { display_name: 'DS V4 Pro' } },
+      { config_source: 1, config_name: 'DeepSeek-V4-Pro', is_invisible_to_user: true, display_config: { display_name: 'DS V4 Pro' } },
+      { config_source: 1, config_name: 'glm-5.0', is_invisible_to_user: true, display_config: { display_name: 'GLM 5.0' } },
+      { config_source: 1, config_name: 'seed-code-pro-0430', is_invisible_to_user: true, display_config: { display_name: 'Doubao-Seed-2.1-Pro', is_new: true } },
+      { config_source: 1, config_name: 'Doubao-Seed-2.0-Code', is_invisible_to_user: true, display_config: { display_name: 'Doubao-Seed-2.1-Turbo', is_new: true } },
+      { config_source: 1, config_name: 'step-5-preview', display_config: { display_name: 'Step-5', is_new: true } },
+      { config_source: 1, config_name: 'trae-next-preview', display_config: { display_name: 'Next Preview' } },
+      { config_source: 1, config_name: 'hidden-new', is_invisible_to_user: true, display_config: { display_name: 'Hidden New' } },
+      { config_source: 1, config_name: 'minimax-m4', is_beta: true, display_config: { display_name: 'MiniMax M4', tags: ['Beta'] } },
+    ],
+  }
+  const detailed = parseTraeModels(payload, { includeHidden: true })
+  const byId = Object.fromEntries(detailed.map((m) => [m.id, m]))
+  assert.equal(byId['glm-5.4'].category, 'public')
+  assert.equal(byId.auto.category, 'alias')
+  assert.equal(byId['DeepSeek-V4-Pro'].category, 'legacy')
+  assert.equal(byId['glm-5.0'].category, 'legacy')
+  assert.equal(byId['seed-code-pro-0430'].category, 'legacy')
+  assert.equal(byId['Doubao-Seed-2.0-Code'].category, 'legacy')
+  assert.equal(byId['step-5-preview'].category, 'legacy')
+  assert.equal(byId['trae-next-preview'].category, 'legacy')
+  assert.equal(byId['hidden-new'].category, 'public')
+  assert.equal(byId['minimax-m4'].category, 'public')
+})
+
+test('Qoder 模型解析：优先取非空 chat 场景，别名单列，Preview 旧版归 legacy', () => {
+  const models = parseQoderModels({
+    chat: [],
+    other: [{ key: 'fallback-model', display_name: 'Fallback' }],
+  })
+  assert.deepEqual(models.map((m) => m.id), ['fallback-model'])
+
+  const alias = parseQoderModels({
+    chat: [
+      { key: 'auto', display_name: 'Auto' },
+      { key: 'qoder-exp-beta', display_name: 'Exp Beta' },
+      { key: 'qoder-internal-x', display_name: 'Internal X' },
+    ],
+  })
+  assert.deepEqual(alias.map((m) => m.category), ['alias', 'public', 'public'])
+
+  const kimi = parseQoderModels({
+    chat: [
+      { key: 'kmodel_latest', display_name: 'Kimi-K3.1-Pro' },
+      { key: 'kmodel', display_name: 'Kimi-K2.8-Preview' },
+    ],
+  })
+  assert.equal(kimi[0].category, 'public')
+  assert.equal(kimi[1].category, 'legacy')
+})
+
+test('Qoder 续期读账号池当前账号，而不是老的单账号 token 文件', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'wb-qoder-refresh-'))
+  addAccount('qoder-cn', {
+    uid: 'u-pool', name: '池内账号', token: 'old-token', refreshToken: 'pool-refresh',
+    machineId: 'dsh-wb-test', expiresAt: Date.now() - 1000,
+  }, { home })
+  // 老文件里故意放一份过期且没有 refresh token 的凭据：续期必须忽略它。
+  writeOwnCredential('qoder-cn', { token: 'stale', uid: 'u-file' }, { home })
+
+  const seen = []
+  const fetchImpl = async (url, init) => {
+    seen.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null })
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ device_token: 'new-token', refresh_token: 'next-refresh', expires_in: 3600 }),
+    }
+  }
+
+  const { refreshIdeCredential } = await import('../lib/ide-platforms.js')
+  await withTempAppData(home, async () => {
+    const ok = await refreshIdeCredential('qoder-cn', { home, fetchImpl })
+    assert.equal(ok, true)
+  })
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].body.refresh_token, 'pool-refresh')
+  const current = listAccounts('qoder-cn', { home }).find((a) => a.active)
+  assert.equal(current.token, 'new-token')
+  assert.equal(current.refreshToken, 'next-refresh')
+  assert.ok(current.expiresAt > Date.now())
+})
+
+test('桌面端令牌轮换后热同步进账号池（不复活已移除账号）', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'wb-sync-'))
+  addAccount('qoder-cn', { uid: 'u1', name: '桌面账号', token: 'old', source: 'desktop' }, { home })
+  const removed = addAccount('qoder-cn', { uid: 'u2', name: '待移除', token: 'gone', source: 'desktop' }, { home })
+  removeAccount('qoder-cn', removed.id, { home })
+  assert.equal(listAccounts('qoder-cn', { home }).length, 1)
+
+  const { syncDesktopCredential } = await import('../lib/ide-platforms.js')
+  // 本机没有真实 Qoder 桌面端（APPDATA 指向临时目录）→ 读不到就什么都不改
+  await withTempAppData(home, async () => {
+    assert.equal(syncDesktopCredential('qoder-cn', { home, force: true }), false)
+  })
+  assert.equal(listAccounts('qoder-cn', { home }).length, 1)
+  assert.equal(listAccounts('qoder-cn', { home })[0].token, 'old')
+})
+
+/** 临时把 APPDATA 指到空目录，避免单测读到本机真实的桌面端登录态。 */
+async function withTempAppData(home, fn) {
+  const previous = process.env.APPDATA
+  process.env.APPDATA = join(home, 'AppData', 'Roaming')
+  try { return await fn() } finally {
+    if (previous === undefined) delete process.env.APPDATA
+    else process.env.APPDATA = previous
+  }
+}
+
+test('adapter：后台重拉发现上游上新模型时自动通知宿主（不用点按钮）', async () => {
+  const { IdeAdapter } = await import('../lib/ide-adapter.js')
+  let round = 0
+  const fetchImpl = async () => {
+    round += 1
+    const list = round === 1
+      ? [{ config_source: 1, config_name: 'glm-5.4', display_config: { display_name: 'GLM 5.4' } }]
+      : [
+          { config_source: 1, config_name: 'glm-5.4', display_config: { display_name: 'GLM 5.4' } },
+          { config_source: 1, config_name: 'glm-6.0', display_config: { display_name: 'GLM 6.0' } },
+        ]
+    return { ok: true, status: 200, json: async () => ({ config_info_list: list }) }
+  }
+  const notified = []
+  const adapter = new IdeAdapter({
+    getCredential: () => ({ id: 'a1', uid: 'u1', token: 'tok' }),
+    fetchImpl,
+    onModelsChanged: (provider) => notified.push(provider),
+    logger: { warn() {} },
+  })
+
+  await adapter.listModels('trae-cn')
+  await new Promise((r) => setTimeout(r, 5))
+  assert.deepEqual(notified, [], '首次拉取不该通知')
+
+  // 模拟缓存过期后的后台重拉
+  adapter.invalidate('trae-cn')
+  const models = await adapter.listModels('trae-cn')
+  assert.equal(models.length, 2)
+  await new Promise((r) => setTimeout(r, 5))
+  assert.deepEqual(notified, ['trae-cn'], '目录变了应该通知宿主刷新选择器')
+})
+
+test('adapter：强刷（设置页按钮）不重复通知宿主', async () => {
+  const { IdeAdapter } = await import('../lib/ide-adapter.js')
+  let round = 0
+  const fetchImpl = async () => {
+    round += 1
+    const list = round === 1
+      ? [{ config_source: 1, config_name: 'glm-5.4', display_config: { display_name: 'GLM 5.4' } }]
+      : [
+          { config_source: 1, config_name: 'glm-5.4', display_config: { display_name: 'GLM 5.4' } },
+          { config_source: 1, config_name: 'glm-6.0', display_config: { display_name: 'GLM 6.0' } },
+        ]
+    return { ok: true, status: 200, json: async () => ({ config_info_list: list }) }
+  }
+  const notified = []
+  const adapter = new IdeAdapter({
+    getCredential: () => ({ id: 'a1', uid: 'u1', token: 'tok' }),
+    fetchImpl,
+    onModelsChanged: (provider) => notified.push(provider),
+    logger: { warn() {} },
+  })
+  await adapter.listModels('trae-cn')
+  await adapter.listModels('trae-cn', { force: true })
+  await new Promise((r) => setTimeout(r, 5))
+  assert.deepEqual(notified, [], '接口已经通知过宿主，adapter 不必重复')
 })

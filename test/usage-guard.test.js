@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import { guardAdapter, guardStream, sanitizeUsage } from '../lib/usage-guard.js'
 
-test('sanitizeUsage：dsh 驼峰字段原样保留', () => {
+test('sanitizeUsage：dsh 驼峰字段保留，总 token 按三桶重算', () => {
   const usage = sanitizeUsage({
     inputTokens: 71398,
     outputTokens: 206,
@@ -14,7 +14,8 @@ test('sanitizeUsage：dsh 驼峰字段原样保留', () => {
   assert.deepEqual(usage, {
     inputTokens: 71398,
     outputTokens: 206,
-    totalTokens: 71604,
+    // inputTokens 已经是未命中输入，缓存读取单独一桶；总 token 按三桶重算。
+    totalTokens: 71704,
     cacheReadTokens: 100,
     reasoningTokens: 60,
   })
@@ -31,7 +32,8 @@ test('sanitizeUsage：TRAE 蛇形字段自动映射（NaN 的根因）', () => {
     reasoning_tokens: 60,
     cluster: 'normal_context',
   })
-  assert.equal(usage.inputTokens, 71398)
+  // TRAE 的 prompt_tokens 是总输入，扣掉缓存后才是 dsh 要的未命中输入。
+  assert.equal(usage.inputTokens, 70198)
   assert.equal(usage.outputTokens, 206)
   assert.equal(usage.totalTokens, 71604)
   assert.equal(usage.cacheReadTokens, 1200)
@@ -52,6 +54,49 @@ test('sanitizeUsage：OpenAI / Anthropic 的嵌套字段也能救回来', () => 
     sanitizeUsage({ prompt_tokens: 10, completion_tokens: 3, completion_tokens_details: { reasoning_tokens: 4 } }).reasoningTokens,
     4,
   )
+})
+
+test('sanitizeUsage：总 prompt 拆成未命中 + 缓存，Anthropic 不重复扣', () => {
+  const openai = sanitizeUsage({
+    prompt_tokens: 1000,
+    completion_tokens: 100,
+    prompt_tokens_details: { cached_tokens: 800 },
+  })
+  assert.equal(openai.inputTokens, 200)
+  assert.equal(openai.cacheReadTokens, 800)
+  assert.equal(openai.totalTokens, 1100)
+
+  // OpenAI Responses：input_tokens 是总输入，cached_tokens 是其中命中部分。
+  const responses = sanitizeUsage({
+    input_tokens: 1000,
+    output_tokens: 100,
+    input_tokens_details: { cached_tokens: 800 },
+  })
+  assert.equal(responses.inputTokens, 200)
+  assert.equal(responses.cacheReadTokens, 800)
+  assert.equal(responses.totalTokens, 1100)
+
+  // Anthropic：input_tokens 本身就不含缓存，不能再扣。
+  const anthropic = sanitizeUsage({
+    input_tokens: 200,
+    output_tokens: 100,
+    cache_read_input_tokens: 800,
+    cache_creation_input_tokens: 50,
+  })
+  assert.equal(anthropic.inputTokens, 200)
+  assert.equal(anthropic.cacheReadTokens, 800)
+  assert.equal(anthropic.cacheWriteTokens, 50)
+  assert.equal(anthropic.totalTokens, 1150)
+
+  // Gemini：promptTokenCount 包含 cachedContentTokenCount。
+  const gemini = sanitizeUsage({
+    promptTokenCount: 1000,
+    candidatesTokenCount: 100,
+    cachedContentTokenCount: 800,
+  })
+  assert.equal(gemini.inputTokens, 200)
+  assert.equal(gemini.cacheReadTokens, 800)
+  assert.equal(gemini.totalTokens, 1100)
 })
 
 test('sanitizeUsage：NaN / Infinity / 负数 / 字符串一律归零，绝不外泄 NaN', () => {

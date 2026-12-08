@@ -131,6 +131,21 @@ window.__ModuleLoader__.load({
         hintGl: '国际版端点：独立账号与积分体系',
         modelsLoadFail: '模型列表加载失败：{m}',
         noModels: '还没有可用模型（可能未登录或目录加载失败）',
+        wbRefreshBtn: '刷新模型',
+        wbRefreshing: '刷新中…',
+        catPublic: '正式可用（已公开发布）',
+        catLegacy: '历史旧版 / 兼容型号',
+        catAlias: '路由 / 模式别名',
+        catHintPublic: '市面上已经公开发布、当前通道可以直接用的型号。',
+        catHintLegacy: '早已发布、被新版本取代的老型号，部分账号仍可见。',
+        catHintAlias: '不是具体模型，而是让服务端自动挑模型的模式入口。',
+        modelsFallback: '上游目录暂时不可用，下面是兜底目录。',
+        tcQuota: '额度',
+        tcRemain: '余 {v}',
+        tcHit: '命中 {p}%',
+        tcTitle: '本回合上游额度与用量',
+        tcNote: '额度取「相邻两次余额快照的差」；上游只给当前余额，没有流水，所以连续快问快答时这一项可能留空。',
+        tcUnavailable: '该平台上没有可查的额度接口',
       },
       en: {
         nav: 'Agent models',
@@ -244,6 +259,21 @@ window.__ModuleLoader__.load({
         hintGl: 'Global endpoint: separate accounts and credit system',
         modelsLoadFail: 'Failed to load models: {m}',
         noModels: 'No models yet (not signed in, or catalog failed to load)',
+        wbRefreshBtn: 'Refresh models',
+        wbRefreshing: 'Refreshing…',
+        catPublic: 'Publicly available',
+        catLegacy: 'Legacy / compatibility',
+        catAlias: 'Routing / mode aliases',
+        catHintPublic: 'Already publicly released and usable on this channel.',
+        catHintLegacy: 'Old versions superseded by newer ones, still visible on some accounts.',
+        catHintAlias: 'Not a concrete model — a mode entry that lets the server pick one.',
+        modelsFallback: 'Upstream catalog is unavailable; showing the fallback list.',
+        tcQuota: 'Quota',
+        tcRemain: '{v} left',
+        tcHit: 'cache {p}%',
+        tcTitle: 'Upstream quota and usage for this turn',
+        tcNote: 'Quota is the difference between two balance snapshots. Upstreams only expose the current balance, so back-to-back turns may leave this blank.',
+        tcUnavailable: 'No quota endpoint on this platform',
       },
     }
 
@@ -319,8 +349,17 @@ window.__ModuleLoader__.load({
          不再用写死的 rgba 透明度 —— 那样在暗色下会发灰。 */
       .wb-badge-today { font-size:11px; padding:2px 8px; border-radius:999px; background:var(--dsw-alias-state-warn-tertiary); color:var(--dsw-alias-state-warn-primary); border:1px solid transparent; }
       .wb-badge-credit { font-size:11px; padding:2px 8px; border-radius:999px; background:var(--dsw-alias-state-success-tertiary); color:var(--dsw-alias-state-success-primary); border:1px solid transparent; }
-      .wb-model-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:6px; padding:8px 0 2px; }
-      .wb-model-chip { font-size:11px; padding:5px 8px; border-radius:var(--dsw-radius-sm, 8px); border:1px solid var(--dsw-alias-border-l3); color:var(--dsw-alias-label-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .wb-model-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(175px,1fr)); gap:6px; padding:8px 0 2px; }
+      .wb-model-chip { display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:11px; padding:5px 8px; border-radius:var(--dsw-radius-sm, 8px); border:1px solid var(--dsw-alias-border-l3); color:var(--dsw-alias-label-secondary); overflow:hidden; }
+      .wb-model-chip-id { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+      .wb-model-chip.is-legacy { color:var(--dsw-alias-label-tertiary); border-style:dashed; }
+      .wb-model-chip.is-alias { color:var(--dsw-alias-label-tertiary); }
+      .wb-model-group { margin-top:10px; }
+      .wb-model-group-head { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; padding-top:8px; border-top:1px solid var(--dsw-alias-border-l2); }
+      .wb-model-group:first-child .wb-model-group-head { border-top:none; padding-top:2px; }
+      .wb-model-group-title { font-size:12px; font-weight:600; color:var(--dsw-alias-label-primary); }
+      .wb-model-group-count { font-size:11px; color:var(--dsw-alias-label-tertiary); font-variant-numeric:tabular-nums; }
+      .wb-model-group-hint { font-size:11px; color:var(--dsw-alias-label-tertiary); width:100%; }
       /* 订阅账号卡：与 WorkBuddy 平台卡同一套视觉（顶部状态线 + 名称 + 统计行 + 操作行） */
       .wb-sub-card { position:relative; border:1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4)); border-radius:var(--dsw-radius-md, 12px); padding:16px; background:var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)); }
       .wb-sub-on { border-top:2px solid var(--dsw-alias-state-success-primary); }
@@ -342,12 +381,23 @@ window.__ModuleLoader__.load({
       .wb-model-name { font-size:12px; font-weight:500; color:var(--dsw-alias-label-primary); }
       .wb-model-desc { font-size:11px; color:var(--dsw-alias-label-tertiary); }
       .wb-model-state { font-size:10px; padding:1px 7px; border-radius:999px; border:1px solid var(--dsw-alias-border-l3); color:var(--dsw-alias-label-secondary); white-space:nowrap; }
+      .wb-model-badges { display:flex; align-items:center; gap:6px; flex-shrink:0; }
       .wb-model-ok { color:var(--dsw-alias-state-success-primary); border-color:var(--dsw-alias-state-success-primary); }
       .wb-model-lock { color:var(--dsw-alias-state-warn-primary); border-color:var(--dsw-alias-state-warn-primary); }
       .wb-model-row.is-locked .wb-model-name, .wb-model-row.is-locked .wb-model-desc { color:var(--dsw-alias-label-tertiary); }
       .wb-sub-note { font-size:11px; line-height:1.6; color:var(--dsw-alias-label-tertiary); margin-top:8px; }
       @media (max-width:560px) { .wb-grid, .wb-usage-grid { grid-template-columns:1fr; } }
       @media (prefers-reduced-motion:reduce) { .wb-btn, .wb-input, .wb-textarea, .wb-fold-toggle { transition:none; } }
+      /* 回合结尾的额度/用量行：尺寸对齐原生 footer 的图标按钮行，不抢视线。 */
+      .wb-tc { display:inline-flex; align-items:center; gap:6px; max-width:100%; height:24px; padding:0 8px; border-radius:999px;
+        font-size:12px; line-height:1; color:var(--dsw-alias-label-tertiary); white-space:nowrap; overflow:hidden;
+        font-variant-numeric:tabular-nums; transition:background .12s ease; }
+      .wb-tc:hover { background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-secondary); }
+      .wb-tc-sep { flex:none; opacity:.45; }
+      .wb-tc-quota { color:var(--dsw-alias-label-secondary); }
+      .wb-tc-quota.is-spend { color:var(--dsw-alias-state-warn-primary); }
+      .wb-tc-model { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+      .wb-tc-ellipsis { overflow:hidden; text-overflow:ellipsis; }
     `
     if (typeof document !== 'undefined' && !document.querySelector('style[data-plugin-css="dsh-workbuddy"]')) {
       const tag = document.createElement('style')
@@ -389,6 +439,54 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
       const [msg, setMsg] = useState(null)
+      // WorkBuddy 平台卡片：余额查询 / 一键领取 / 续期 / 模型列表
+      const [wbCards, setWbCards] = useState({})   // { [realm]: { loggedIn, account, balance, error } }
+      const [wbClaims, setWbClaims] = useState({}) // { [realm]: { outcome, credit, at } }
+      const [wbModels, setWbModels] = useState({}) // { [realm]: { models, items, error } }
+
+      const countByCategory = (items) => {
+        const counts = { public: 0, legacy: 0, alias: 0 }
+        for (const m of Array.isArray(items) ? items : []) {
+          const c = m?.category
+          counts[Object.hasOwn(counts, c) ? c : 'public'] += 1
+        }
+        return counts
+      }
+      const normalizeWbModels = (data) => {
+        const rawItems = Array.isArray(data?.items) ? data.items : null
+        const items = (rawItems ?? (data?.models ?? []).map((id) => ({ id, name: id })))
+          .map((m) => ({ ...m, category: m?.category ?? 'public' }))
+        return {
+          models: data?.models ?? items.map((m) => m.id),
+          items,
+          counts: data?.counts ?? countByCategory(items),
+          fromFallback: Boolean(data?.fromFallback),
+          error: data?.error ?? null,
+        }
+      }
+      const loadCredits = useCallback(async (realm) => {
+        try {
+          const data = await api(`/workbuddy/credits?realm=${realm}`)
+          setWbCards((prev) => ({ ...prev, [realm]: data }))
+        } catch { /* 网络抖动：保留旧数据 */ }
+      }, [])
+      const loadModels = useCallback(async (realm, force = false) => {
+        try {
+          const data = await api(`/workbuddy/models?realm=${realm}${force ? '&force=1' : ''}`)
+          setWbModels((prev) => ({ ...prev, [realm]: normalizeWbModels(data) }))
+        } catch (e) {
+          setWbModels((prev) => ({ ...prev, [realm]: { models: [], items: [], counts: countByCategory([]), error: String(e.message ?? e) } }))
+        }
+      }, [])
+      const [wbRefreshing, setWbRefreshing] = useState(null)
+      const refreshWbModels = async (realm) => {
+        setWbRefreshing(realm); setMsg(null)
+        try {
+          await post('/workbuddy/refresh', { realm })
+          await loadModels(realm, true)
+        } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
+        finally { setWbRefreshing(null) }
+      }
 
       const load = useCallback(async () => {
         setLoading(true); setError('')
@@ -408,11 +506,17 @@ window.__ModuleLoader__.load({
           setSubs(s.accounts ?? [])
           setCandidates((d.candidates ?? []).filter((c) => !c.provider.startsWith('workbuddy')))
           setUsage(u)
-          if (cCn) setWbCards((prev) => ({ ...prev, cn: cCn }))
-          if (cGl) setWbCards((prev) => ({ ...prev, global: cGl }))
+          if (cCn) {
+            setWbCards((prev) => ({ ...prev, cn: cCn }))
+            if (cCn.loggedIn) void loadModels('cn')
+          }
+          if (cGl) {
+            setWbCards((prev) => ({ ...prev, global: cGl }))
+            if (cGl.loggedIn) void loadModels('global')
+          }
         } catch (e) { setError(String(e.message ?? e)) }
         finally { setLoading(false) }
-      }, [t])
+      }, [t, loadModels])
 
       useEffect(() => { void load() }, [load])
 
@@ -530,24 +634,7 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer)
       }, [wbLogin, t, load])
 
-      // WorkBuddy 平台卡片：余额查询 / 一键领取 / 续期 / 模型列表
-      const [wbCards, setWbCards] = useState({})   // { [realm]: { loggedIn, account, balance, error } }
-      const [wbClaims, setWbClaims] = useState({}) // { [realm]: { outcome, credit, at } }
-      const [wbModels, setWbModels] = useState({}) // { [realm]: { models, error } }
-      const loadCredits = useCallback(async (realm) => {
-        try {
-          const data = await api(`/workbuddy/credits?realm=${realm}`)
-          setWbCards((prev) => ({ ...prev, [realm]: data }))
-        } catch { /* 网络抖动：保留旧数据 */ }
-      }, [])
-      const loadModels = useCallback(async (realm) => {
-        try {
-          const data = await api(`/workbuddy/models?realm=${realm}`)
-          setWbModels((prev) => ({ ...prev, [realm]: { models: data.models ?? [], error: data.error ?? null } }))
-        } catch (e) {
-          setWbModels((prev) => ({ ...prev, [realm]: { models: [], error: String(e.message ?? e) } }))
-        }
-      }, [])
+      // WorkBuddy 平台卡片：一键领取 / 续期操作
       const claimCredits = async (realm) => {
         setBusy(true); setMsg(null)
         try {
@@ -637,12 +724,27 @@ window.__ModuleLoader__.load({
         } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
         finally { setBusy(false) }
       }
+      const loadIdeModels = useCallback(async (id, force = false) => {
+        try {
+          const data = await api(`/ide/models?id=${encodeURIComponent(id)}${force ? '&force=1' : ''}`)
+          const list = (data.models ?? []).map((m) => ({ ...m, category: m?.category ?? 'public' }))
+          const counts = data.counts ?? countByCategory(list)
+          setIdeModels((prev) => ({ ...prev, [id]: { models: list, counts, error: data.error ?? null } }))
+          setIdePlatforms((prev) => prev.map((p) => p.id === id
+            ? { ...p, modelCount: list.length || p.modelCount, categoryCounts: counts }
+            : p))
+        } catch (e) {
+          setIdeModels((prev) => ({ ...prev, [id]: { models: [], counts: countByCategory([]), error: String(e.message ?? e) } }))
+        }
+      }, [])
+
       const refreshIde = async (id) => {
         setBusy(true); setMsg(null)
         try {
           await post('/ide/refresh', { id })
           setIdeModels((prev) => ({ ...prev, [id]: undefined }))
           await loadIdePlatforms()
+          if (ideFold[id] === 'models') void loadIdeModels(id, true)
         } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
         finally { setBusy(false) }
       }
@@ -662,9 +764,7 @@ window.__ModuleLoader__.load({
         const opening = ideFold[id] !== which
         setIdeFold((prev) => ({ ...prev, [id]: opening ? which : null }))
         if (opening && which === 'models' && !ideModels[id]) {
-          void api(`/ide/models?id=${encodeURIComponent(id)}`)
-            .then((data) => setIdeModels((prev) => ({ ...prev, [id]: { models: data.models ?? [] } })))
-            .catch((e) => setIdeModels((prev) => ({ ...prev, [id]: { models: [], error: String(e.message ?? e) } })))
+          void loadIdeModels(id)
         }
       }
 
@@ -678,6 +778,36 @@ window.__ModuleLoader__.load({
           await loadIdePlatforms()
         } catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
         finally { setBusy(false) }
+      }
+
+      const modelChip = (m) => {
+        const item = typeof m === 'string' ? { id: m, name: m, category: 'public' } : m
+        const category = item?.category ?? 'public'
+        const titleParts = [item.id, item.name && item.name !== item.id ? item.name : ''].filter(Boolean)
+        const cls = category === 'legacy' ? ' is-legacy' : category === 'alias' ? ' is-alias' : ''
+        return h('span', {
+          key: item.id,
+          className: `wb-model-chip${cls}`,
+          title: titleParts.join(' · '),
+        }, h('span', { className: 'wb-model-chip-id' }, item.id))
+      }
+
+      // 模型按三分类分组渲染：正式 / 旧版 / 别名，避免把老版本和路由入口混在可用列表里。
+      const CATEGORY_ORDER = ['public', 'legacy', 'alias']
+      const modelGroups = (items) => {
+        const list = Array.isArray(items) ? items : []
+        const groups = CATEGORY_ORDER.map((category) => ({
+          category,
+          title: t({ public: 'catPublic', legacy: 'catLegacy', alias: 'catAlias' }[category]),
+          hint: t({ public: 'catHintPublic', legacy: 'catHintLegacy', alias: 'catHintAlias' }[category]),
+          models: list.filter((m) => (m?.category ?? 'public') === category),
+        })).filter((g) => g.models.length > 0)
+        return h('div', {}, groups.map((g) => h('div', { key: g.category, className: 'wb-model-group' },
+          h('div', { className: 'wb-model-group-head' },
+            h('span', { className: 'wb-model-group-title' }, g.title),
+            h('span', { className: 'wb-model-group-count' }, `${g.models.length}`),
+            h('span', { className: 'wb-model-group-hint' }, g.hint)),
+          h('div', { className: 'wb-model-grid' }, g.models.map(modelChip)))))
       }
 
       const ideCard = (p) => {
@@ -716,6 +846,7 @@ window.__ModuleLoader__.load({
             h('a', { href: ideLogin.loginUrl, target: '_blank', rel: 'noreferrer' }, t('ideLoginOpen')),
             ` · ${t('ideLoginWaiting')}`),
           p.error && h('div', { className: 'wb-psub' }, p.error),
+          p.modelError && h('div', { className: 'wb-psub wb-err' }, (t('modelsLoadFail')).replace('{m}', p.modelError)),
 
           ideFold[p.id] === 'accounts' && (accounts.length === 0
             ? h('div', { className: 'wb-acct-row' }, h('span', { className: 'wb-psub' }, t('noCandidates')))
@@ -743,8 +874,7 @@ window.__ModuleLoader__.load({
 
           ideFold[p.id] === 'models' && (
             models && models.models.length > 0
-              ? h('div', { className: 'wb-model-grid' }, models.models.map((m) =>
-                  h('span', { key: m.id, className: 'wb-model-chip', title: `${m.id} · ${m.name ?? ''}` }, m.id)))
+              ? modelGroups(models.models)
               : h('div', { className: 'wb-psub', style: { padding: '6px 0' } },
                   models?.error ? (t('modelsLoadFail')).replace('{m}', models.error) : t('noModels')))
         )
@@ -756,6 +886,7 @@ window.__ModuleLoader__.load({
         const balance = info.balance
         const claim = wbClaims[realm]
         const models = wbModels[realm]
+        const items = models?.items ?? (models?.models ?? []).map((id) => ({ id, name: id }))
         const isLoggingIn = wbLogin?.realm === realm
         const todayBadge = claim && (claim.outcome === 'claimed' || claim.outcome === 'done') && claim.credit
           ? h('span', { className: 'wb-badge-today' }, (t('claimDone')).replace('{n}', claim.credit))
@@ -769,7 +900,7 @@ window.__ModuleLoader__.load({
             h('span', { className: loggedIn ? 'wb-st wb-st-ok' : 'wb-st wb-st-off' }, loggedIn ? t('connected') : t('notConnected'))),
           h('div', { className: 'wb-pstats' },
             h('span', {}, `${t('cardAccounts')} `, h('b', {}, `${loggedIn ? 1 : 0}/1`)),
-            h('span', {}, `${t('cardModels')} `, h('b', {}, models ? `${models.models.length}/${models.models.length}` : '—')),
+            h('span', {}, `${t('cardModels')} `, h('b', {}, models ? `${items.length}/${items.length}` : '—')),
             h('span', {}, `${t('cardCredits')} `,
               h('b', { className: 'wb-pcredits' }, balance ? balance.display : '—'))),
           h('div', { className: 'wb-pactions' },
@@ -778,8 +909,12 @@ window.__ModuleLoader__.load({
             h('a', { className: 'wb-btn', href: meta.paymentUrl, target: '_blank', rel: 'noreferrer' }, t('upgrade')),
             h('button', { className: 'wb-btn', disabled: busy || !loggedIn, onClick: () => loadCredits(realm) }, t('refreshBalance')),
             h('button', { className: 'wb-btn', disabled: busy || !loggedIn, onClick: () => claimCredits(realm) }, t('claimAll')),
+            h('button', {
+              className: 'wb-btn', disabled: busy || !loggedIn || wbRefreshing === realm,
+              onClick: () => refreshWbModels(realm),
+            }, wbRefreshing === realm ? t('wbRefreshing') : t('wbRefreshBtn')),
             h('button', { className: 'wb-fold-toggle', onClick: () => toggleFold(realm, 'accounts') }, wbFold[realm] === 'accounts' ? '▾' : '▸ ', t('foldAccounts'), ` (${loggedIn ? 1 : 0})`),
-            h('button', { className: 'wb-fold-toggle', onClick: () => toggleFold(realm, 'models') }, wbFold[realm] === 'models' ? '▾ ' : '▸ ', t('foldModels'), models ? ` (${models.models.length})` : '')),
+            h('button', { className: 'wb-fold-toggle', onClick: () => toggleFold(realm, 'models') }, wbFold[realm] === 'models' ? '▾ ' : '▸ ', t('foldModels'), models ? ` (${items.length})` : '')),
           isLoggingIn && wbLogin?.loginUrl && h('div', { className: 'wb-psub' },
             h('a', { href: wbLogin.loginUrl, target: '_blank', rel: 'noreferrer' }, t('wbLoginOpen')),
             ` · ${t('wbLoginWaiting')}`),
@@ -801,8 +936,10 @@ window.__ModuleLoader__.load({
                   } }, t('logout'))))
             : h('div', { className: 'wb-acct-row' }, h('span', { className: 'wb-psub' }, t('noCandidates')))),
           wbFold[realm] === 'models' && (
-            models && models.models.length > 0
-              ? h('div', { className: 'wb-model-grid' }, models.models.map((m) => h('span', { key: m, className: 'wb-model-chip', title: m }, m)))
+            models && items.length > 0
+              ? h('div', {},
+                  models.fromFallback && h('div', { className: 'wb-psub', style: { marginTop: '6px' } }, t('modelsFallback')),
+                  modelGroups(items))
               : h('div', { className: 'wb-psub', style: { padding: '6px 0' } },
                   models?.error ? (t('modelsLoadFail')).replace('{m}', models.error) : t('noModels'))),
         )
@@ -843,9 +980,10 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'wb-model-main' },
                   h('span', { className: 'wb-model-name' }, m.name || m.id),
                   m.description && h('span', { className: 'wb-model-desc' }, m.description)),
-                h('span', {
-                  className: `wb-model-state ${m.locked ? 'wb-model-lock' : 'wb-model-ok'}`,
-                }, m.locked ? (t('modelLocked')).replace('{t}', m.tier === 'max' ? 'Max' : 'Pro') : t('modelUsable'))))),
+                h('div', { className: 'wb-model-badges' },
+                  h('span', {
+                    className: `wb-model-state ${m.locked ? 'wb-model-lock' : 'wb-model-ok'}`,
+                  }, m.locked ? (t('modelLocked')).replace('{t}', m.tier === 'max' ? 'Max' : 'Pro') : t('modelUsable')))))),
           account.provider === 'claude' && locked.length > 0 &&
             h('div', { className: 'wb-sub-note' }, t('planLockedHint')),
         )
@@ -978,6 +1116,149 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /* ── 回合结尾的额度/用量行 ─────────────────────────────────────────
+       挂在原生 `conversation.chat.turnTail` 上：这个 slot 渲染在一条回复的
+       操作行（👍👎🔊）之前，和 dsh 自带的「共消耗」胶囊同一行，所以看起来
+       就是会话结尾的一行小字。
+
+       数据分两半：
+         用量（模型 / token / 缓存命中）来自 dsh 自己的 turn 投影
+         `turn.data.get('turn-tail').tokenUsage`，零额外请求、天然精确；
+         额度来自 /turn-cost（余额快照差值），查不到就整段不显示，不编数字。
+    ─────────────────────────────────────────────────────────────────── */
+
+    // 我们接进来的 provider：WorkBuddy 国内/国际、TRAE、Qoder、订阅账号（sub:<id>）。
+    // 首尾都锚定，免得 workbuddy-x 这种别人的路由被误认。
+    const OUR_PROVIDER = /^(?:workbuddy(?:-global)?|trae-(?:cn|global)|qoder-(?:cn|global)|sub:.+)$/
+    const isOurProvider = (provider) => typeof provider === 'string' && OUR_PROVIDER.test(provider)
+
+    const fmtTokens = (n) => {
+      if (!Number.isFinite(n) || n < 0) return ''
+      if (n < 1000) return String(n)
+      if (n < 10_000) return `${(n / 1000).toFixed(1)}K`
+      if (n < 1_000_000) return `${Math.round(n / 1000)}K`
+      return `${(n / 1_000_000).toFixed(1)}M`
+    }
+
+    const fmtAmount = (n) => {
+      if (!Number.isFinite(n)) return ''
+      if (Number.isInteger(n)) return String(n)
+      return n.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
+    }
+
+    /** 取这一轮 dsh 已经算好的 turn 投影（含 tokenUsage 与时间）；取不到返回 null。 */
+    const turnTailOf = (turn) => {
+      try {
+        return turn?.data?.get?.('turn-tail') ?? null
+      } catch { return null }
+    }
+
+    /**
+     * 只有「刚刚结束」的回合才去查余额。
+     *
+     * 余额接口只给「此刻剩多少」，没有流水。往回翻历史时每条旧回合都会挂载一次，
+     * 如果都去查，旧回合会显示成「余额 = 今天现在还剩多少」—— 那是假的。
+     * 所以超出这个时间窗的回合只显示精确的用量（模型 / token / 命中），不显示额度。
+     */
+    const QUOTA_FRESH_MS = 5 * 60 * 1000
+
+    /**
+     * 把一回合的用量 + 额度折成展示片段。纯函数，不碰 React，便于单测。
+     *
+     * @returns {Array<{key: string, text: string, className?: string}>|null}
+     *   null 表示「这一轮不是我们的模型」或证据不完整 —— 整行不画。
+     */
+    function costSegments(usage, quota, t) {
+      const routes = Array.isArray(usage?.routes) ? usage.routes.filter((route) => isOurProvider(route?.provider)) : []
+      // 一轮里可能换了模型（重试 / 子 agent），按出现顺序去重后一起显示。
+      const models = []
+      for (const route of routes) {
+        const name = String(route.model ?? '')
+        if (name && !models.includes(name)) models.push(name)
+      }
+      if (models.length === 0) return null
+
+      const segments = []
+
+      // 额度：有差值就报「这一轮花了多少」，只有余额就报「还剩多少」，都没有就整段不出现。
+      if (quota) {
+        const unit = quota.unit ? ` ${quota.unit}` : ''
+        if (Number.isFinite(quota.delta)) {
+          segments.push({
+            key: 'quota',
+            text: `${t('tcQuota')} -${fmtAmount(quota.delta)}${unit}`,
+            className: `wb-tc-quota${quota.delta > 0 ? ' is-spend' : ''}`,
+          })
+        } else if (Number.isFinite(quota.remaining)) {
+          segments.push({ key: 'quota', text: `${t('tcQuota')} ${t('tcRemain', { v: fmtAmount(quota.remaining) })}`, className: 'wb-tc-quota' })
+        }
+      }
+
+      segments.push({ key: 'model', text: models.join(' + '), className: 'wb-tc-model' })
+
+      const total = Number.isFinite(usage.totalTokens) ? usage.totalTokens : null
+      if (total !== null) segments.push({ key: 'tokens', text: `${fmtTokens(total)} tok` })
+
+      // 命中率口径与 dsh 原生胶囊一致：cacheRead / (总 token - 输出)。
+      const promptTokens = total !== null && Number.isFinite(usage.outputTokens) ? total - usage.outputTokens : null
+      if (promptTokens !== null && promptTokens > 0 && Number.isFinite(usage.cacheReadTokens)) {
+        const hit = Math.round((usage.cacheReadTokens / promptTokens) * 100)
+        segments.push({ key: 'hit', text: t('tcHit', { p: hit }) })
+      }
+
+      return segments
+    }
+
+    function TurnCost({ turn, ctx }) {
+      const t = useCallback((key, vars) => {
+        let text
+        try {
+          const value = ctx?.locale?.bind?.(NS)?.(key)
+          text = value && value !== key ? value : DICT.zh[key]
+        } catch { text = DICT.zh[key] }
+        text = text ?? key
+        for (const [name, value] of Object.entries(vars ?? {})) {
+          text = text.split(`{${name}}`).join(String(value))
+        }
+        return text
+      }, [ctx])
+
+      const tail = turnTailOf(turn)
+      const usage = tail?.tokenUsage ?? null
+      const provider = Array.isArray(usage?.routes)
+        ? (usage.routes.find((route) => isOurProvider(route?.provider))?.provider ?? null)
+        : null
+      // 旧回合不查额度：余额是「此刻」的，往回翻历史时把它显示到旧回合上是假的。
+      const fresh = Number.isFinite(tail?.time) && Date.now() - tail.time < QUOTA_FRESH_MS
+
+      const [quota, setQuota] = useState(null)
+      useEffect(() => {
+        if (!provider || !fresh) {
+          setQuota(null)
+          return undefined
+        }
+        let stopped = false
+        api(`/turn-cost?provider=${encodeURIComponent(provider)}`)
+          .then((out) => { if (!stopped) setQuota(out?.ok ? out : null) })
+          .catch(() => { /* 查不到就不显示额度，不影响这一行 */ })
+        return () => { stopped = true }
+      }, [provider, fresh])
+
+      const segments = costSegments(usage, quota, t)
+      if (segments === null) return null
+
+      const nodes = []
+      segments.forEach((segment, index) => {
+        if (index > 0) nodes.push(h('span', { key: `sep${index}`, className: 'wb-tc-sep' }, '·'))
+        nodes.push(h('span', { key: segment.key, className: segment.className }, segment.text))
+      })
+
+      return h('span', {
+        className: 'wb-tc',
+        title: `${t('tcTitle')} — ${t('tcNote')}`,
+      }, nodes)
+    }
+
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, DICT), 'workbuddy: locale')
       ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -989,11 +1270,21 @@ window.__ModuleLoader__.load({
         },
         locale: NS,
       }, props => h(Page, { ...props, ctx })))
+
+      // 每条回复结尾的「额度 / 模型 / 用量」行。
+      // turnTail 是 list slot，靠 id 定址，order 决定和原生胶囊的先后。
+      ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
+        name: 'conversation.chat.turnTail',
+        id: 'workbuddy-turn-cost',
+        order: 20,
+      }, props => h(TurnCost, { ...props, ctx })))
     }
 
     exports.apply = apply
     exports.inject = inject
     exports.name = 'workbuddy'
+    // 只给单测用：client 侧没法 import lib，纯逻辑只能从这里取出来验。
+    exports.__test__ = { costSegments, turnTailOf, isOurProvider }
     return module.exports
   },
 })

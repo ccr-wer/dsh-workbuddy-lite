@@ -34,6 +34,10 @@
 - TRAE 只接受 `text` block：`reasoning`、`image`、`tool-addition` / `tool-removal` 等 dsh 私有 block 一律不原样透传（任何一个都会让上游回 `4001 param invalid`）；图片降级成一行文本占位，思考过程直接丢弃
 - TRAE 的 token 用量会归一成 dsh 的 `inputTokens` / `outputTokens`（上游是 `prompt_tokens` / `completion_tokens`）。原样透传会让 dsh 的 token 投影算出 `NaN`，整条会话变成「历史加载失败：received NaN」
 - 所有 adapter 在注册处统一套了一层 usage 兜底（`lib/usage-guard.js`）：不管上游给驼峰还是蛇形字段、给 `NaN` / `Infinity` / 负数 / 字符串 / 空值，出门前一定被规整成非负整数，认不出来的整条丢弃。`stream()` 和 `prepareCall()` 两条路径都覆盖，以后新接上游不会重踩这个坑
+- **缓存用量归一**：WorkBuddy / TRAE / Qoder / 订阅三家统一上报 DSH 的 `inputTokens`（未命中）+ `cacheReadTokens` + `cacheWriteTokens`，主界面「缓存命中」直接可用；TRAE 上游不返回缓存时如实显示 0，不伪造命中率
+- **会话粘性**：优先用 DSH 的 `options.sessionId` 派生稳定的 WorkBuddy `X-Conversation-ID` 和 Qoder `session_id`，同一会话多轮不再每轮换 ID，避免上游前缀缓存失效；请求 ID 仍按轮随机，不影响上游去重
+- **每轮额度与用量行**：每条回复结尾（原生 `conversation.chat.turnTail`，和「共消耗」同一行）多一行 `额度 -2.5 积分 · DeepSeek-V3.2 · 20K tok · 命中 80%`。用量取 DSH 自己的 turn 投影（零额外请求）；额度是相邻两次余额快照的差（WorkBuddy 积分 / TRAE / Qoder / Claude 订阅），查不到的平台整段不显示，连续快问快答时留空而不是把两轮算到一轮上
+- **工具结果提前剪枝**：超长工具结果在**出站前**按头/尾预算挖掉中段（默认 16384 / 12288 / 4000，只剪真正的异常值）。dsh 只在 compaction 触发时才剪，那一下会让后面的前缀缓存整段失效；这里改成每条结果一进来就剪，纯函数、字节稳定，前缀从第一轮就是稳的。按本机 5,636 条工具结果的真实分布（中位数 445 字符、99 分位 14,502），默认档只动约 0.7% 的结果
 - 限制：TRAE 国际版部分账号档位只暴露 Auto（模型目录可能只有一个测试项），这类账号需要官方客户端里升级后才能手动选模型
 
 **Claude 套餐与模型**
@@ -56,10 +60,6 @@
 - 目录里支持视觉的模型（国内 24 个 / 国际 30 个）可直接拖图对话
 - 订阅三家（Codex / Claude / Gemini）同样支持图片
 
-**记忆只读**
-- 注册 `workbuddy_memory_read` / `workbuddy_memory_search` 两个模型可见工具，Agent 可按需读取 WorkBuddy 记忆：云端用户档案、云端历史会话搜索、本地档案缓存（`~/.workbuddy-ai/memory/`）、项目记忆（`<工作区>/.workbuddy-ai/memory/` 的长期笔记与日期日志）
-- **全部只读**：不含任何写路径，防止污染你的记忆
-
 **错误提示**
 - 额度、上下文、网络三类失败分开讲：`HTTP 429` 是额度窗口用完，`HTTP 400 + context length` 是上下文超限，`fetch failed` 一律是传输层没连上（代理 / DNS / 超时），不会混成一句看不懂的报错
 - 传输层抖动（连接重置、各类超时、socket 断开）自动重试一次，重试发生在还没有产出任何 token 之前，不会重复输出
@@ -75,7 +75,37 @@ workbuddy:
       realm: cn
     - provider: workbuddy-global
       realm: global
+  # 工具结果剪枝（可选，默认就是下面这三个值）
+  toolResultPrune:
+    thresholdChars: 16384   # 超过这么多字符才剪
+    headChars: 12288        # 留头
+    tailChars: 4000         # 留尾
+  # toolResultPrune: false  # 整体关掉
 ```
+
+**关于工具结果剪枝**：dsh 自带 `dsh-compaction-tool-result-pruner`，但它只在 compaction
+触发时（context pressure / overflow）才跑 —— 那一下要回头改写一条早期的工具结果，会让它
+后面整段前缀缓存失效。插件在**出站前**用同一套算法（连省略标记都一样）提前剪：剪枝是纯函数，
+同一段内容每轮算出来的字节完全一样，所以前缀从第一轮就稳定，也不会出现「压到临界才重写历史」
+那一次全价重算。
+
+默认预算比宿主宽松（16384 / 12288 / 4000 对 8192 / 4096 / 1024），是**刻意**的：本机
+5,636 条工具结果里，中位数 445 字符、99 分位 14,502 —— 默认档只动约 0.7% 的异常值，
+8K～16K 这一档（正常的大文件读取）一律不碰，剪完还保留 1.6 万字符。
+
+两头的取舍：
+
+| 想要 | 配置 |
+|---|---|
+| 更省（会剪到正常偏大的文件读取） | `8192 / 4096 / 1024`（= dsh 自带 pruner 的预算，剪完保留约 5 千字符） |
+| 默认（只剪异常值） | `16384 / 12288 / 4000` |
+| 更保守（只剪病态大的） | `32768 / 24576 / 8192` |
+
+注意 `headChars + 标记 + tailChars` 必须 ≤ `thresholdChars`，否则插件启动时直接报错
+（不会悄悄改成别的值）。
+
+另一点：预算和宿主**不一致**时，宿主 compaction 再剪一遍会真的改变字节 —— 那一次会产生
+一次前缀重读（一次性，不是每轮）。把预算调回 `8192 / 4096 / 1024` 可以让它变成零成本。
 
 ## 命令行
 
@@ -84,8 +114,14 @@ node scripts/login.js --realm cn      # 终端里登录 WorkBuddy 国内版（--
 node scripts/smoke.js                 # 端到端自检：模型目录 + 一次对话
 node scripts/smoke.js --tool          # 顺带验一次工具调用
 node scripts/smoke.js --models        # 只看模型目录，不发对话
+node scripts/prefix-audit.js          # 前缀纪律审计：最近几个会话的前缀从第几个字符开始变
+node scripts/prefix-audit.js --all    # 全部会话汇总
 node --test                           # 全部单测，不联网
 ```
+
+**前缀纪律审计**读的是 dsh 自己的会话日志（`~/.dsh/sessions/`），量三件事：系统提示词
+改过几次、**首个差异字符在第几位**（0 = 整段重读）、工具声明改过几次、历史被原地改写几次。
+换模型造成的差异会自动排除（缓存本来就按模型隔离，不算浪费）。
 
 ## 已知问题
 

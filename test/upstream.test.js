@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chatHeaders, commonHeaders, prepareBody, readSse } from '../lib/upstream.js'
+import { chatHeaders, commonHeaders, newConversationIds, prepareBody, readSse } from '../lib/upstream.js'
 
 test('prepareBody 强制流式并补 usage 开关', () => {
   const body = prepareBody({ model: 'm', messages: [], stream: false })
@@ -70,6 +70,18 @@ test('chatHeaders 带齐会话头族与账号头', () => {
   }
   assert.equal(headers['X-IDE-Name'], 'WorkBuddy')
   assert.equal(headers['X-Agent-Purpose'], 'conversation')
+})
+
+test('newConversationIds：会话 ID 可固定，请求 ID 仍每轮随机', () => {
+  const a = newConversationIds({ conversationId: 'a'.repeat(32) })
+  const b = newConversationIds({ conversationId: 'a'.repeat(32) })
+  assert.equal(a.conversationId, 'a'.repeat(32))
+  assert.equal(a.conversationId, b.conversationId)
+  assert.notEqual(a.conversationRequestId, b.conversationRequestId)
+
+  const headers = chatHeaders('cn', { accessToken: 'tok' }, a)
+  assert.equal(headers['X-Conversation-ID'], a.conversationId)
+  assert.equal(headers['X-Conversation-Request-ID'], a.conversationRequestId)
 })
 
 test('chatHeaders 无企业/无域时用 X-No-* 声明', () => {

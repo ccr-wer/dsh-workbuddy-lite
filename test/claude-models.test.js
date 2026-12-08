@@ -160,3 +160,12 @@ test('adapter.listModels 不放锁定型号，名字用展示名', async () => {
   const resolved = await adapter.resolveModel('sub:a', 'claude-opus-5-5')
   assert.equal(resolved.name, 'Opus 5.5')
 })
+
+test('目录外新型号排在可用列表最前，字段干净', async () => {
+  const fetchImpl = fakeFetch(['claude-sonnet-5-5', 'claude-mythic-6-preview', 'claude-sonnet-5-8'])
+  const out = await probeClaudeAccount({ accessToken: 'tok', plan: 'pro' }, { fetchImpl })
+  const usable = usableModels(out.models)
+
+  assert.deepEqual(usable.map((m) => m.id), ['claude-mythic-6-preview', 'claude-sonnet-5-8', 'claude-sonnet-5-5'])
+  for (const m of usable) assert.equal(m.canary, undefined)
+})

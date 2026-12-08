@@ -6,6 +6,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createApiHandler, API_VERSION } from '../lib/api.js'
 
+// 与本机真实桌面端登录态隔离（TRAE / Qoder 凭据在 %APPDATA% 下），避免单测随机器状态变化。
+process.env.APPDATA = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-api-appdata-'))
+
 /** 起一个临时 API server，home 指向临时目录，不碰真实配置。 */
 async function withServer(fn, options = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-api-test-'))
@@ -26,6 +29,10 @@ async function withServer(fn, options = {}) {
     oauthLogin: options.oauthLogin ?? null,
     workbuddyLogin: options.workbuddyLogin ?? null,
     getWorkBuddyAuth: options.getWorkBuddyAuth,
+    ideAdapters: options.ideAdapters,
+    workbuddyAdapters: options.workbuddyAdapters,
+    notifyModelsUpdated: options.notifyModelsUpdated,
+    quotaTtlMs: options.quotaTtlMs,
     logger: { info() {}, error() {} },
   })
   const server = http.createServer((req, res) => handler(req, res))
@@ -308,4 +315,148 @@ test('导入时探测模型目录；refresh 接口重新探测并落盘', async 
     assert.equal(missing.status, 404)
   }, { probeAccount })
   assert.deepEqual(probed, ['claude', 'claude'])
+})
+
+test('模型 API：/workbuddy/models 返回 items 与 counts，/ide/platforms 与 /ide/models 透传分类', async () => {
+  const auth = fakeWbAuth(true)
+  const fakeIdeAdapter = {
+    async listDetailedModels(id) {
+      if (id !== 'trae-cn') return []
+      return [
+        { id: 'glm-5.4', name: 'GLM 5.4', category: 'public' },
+        { id: 'glm-5.0', name: 'GLM 5.0', category: 'legacy' },
+      ]
+    },
+    async listModels(id) {
+      return id === 'trae-cn' ? [{ id: 'glm-5.4', name: 'GLM 5.4' }] : []
+    },
+  }
+  const stubFetch = async () => ({ ok: false, status: 404, text: async () => '' })
+  await withServer(async ({ call }) => {
+    const wb = await call('/workbuddy/models?realm=cn')
+    assert.equal(wb.status, 200)
+    assert.ok(Array.isArray(wb.data.models))
+    assert.ok(Array.isArray(wb.data.items))
+    assert.equal(typeof wb.data.counts.public, 'number')
+
+    const plats = await call('/ide/platforms')
+    assert.equal(plats.status, 200)
+    const traeCn = plats.data.platforms.find((p) => p.id === 'trae-cn')
+    assert.equal(traeCn.modelCount, 2)
+
+    const models = await call('/ide/models?id=trae-cn')
+    assert.equal(models.status, 200)
+    assert.deepEqual(models.data.models.map((m) => m.id), ['glm-5.4', 'glm-5.0'])
+  }, { getWorkBuddyAuth: () => auth, ideAdapters: { trae: fakeIdeAdapter }, fetchImpl: stubFetch })
+})
+
+test('三分类 API：/ide/models 按 正式→旧版→别名 排序并给出 counts', async () => {
+  const fakeIdeAdapter = {
+    async listDetailedModels(id) {
+      if (id !== 'trae-cn') return []
+      return [
+        { id: 'auto', name: 'Auto', category: 'alias' },
+        { id: 'glm-5.0', name: 'GLM 5.0', category: 'legacy' },
+        { id: 'glm-5.4', name: 'GLM 5.4', category: 'public' },
+        { id: 'seed-code-pro-0430', name: 'Seed', category: 'legacy' },
+      ]
+    },
+    async listModels() { return [] },
+    lastError() { return null },
+  }
+  await withServer(async ({ call }) => {
+    const out = await call('/ide/models?id=trae-cn')
+    assert.deepEqual(out.data.models.map((m) => m.id), ['glm-5.4', 'glm-5.0', 'seed-code-pro-0430', 'auto'])
+    assert.deepEqual(out.data.counts, { public: 1, legacy: 2, alias: 1 })
+  }, { ideAdapters: { trae: fakeIdeAdapter }, fetchImpl: async () => ({ ok: false, status: 404, text: async () => '' }) })
+})
+
+test('刷新模型：/workbuddy/refresh 与 /ide/refresh 清缓存并通知宿主刷新选择器', async () => {
+  const notified = []
+  const invalidated = []
+  const auth = fakeWbAuth(true)
+  const wbAdapter = { realm: 'cn', invalidate: () => invalidated.push('workbuddy') }
+  const ideAdapter = {
+    invalidate: (id) => invalidated.push(`ide:${id ?? 'all'}`),
+    lastError: () => null,
+    async listDetailedModels() { return [] },
+  }
+  await withServer(async ({ call }) => {
+    const wb = await call('/workbuddy/refresh', 'POST', { realm: 'cn' })
+    assert.equal(wb.data.ok, true)
+    const ide = await call('/ide/refresh', 'POST', { id: 'trae-cn' })
+    assert.equal(ide.data.ok, true)
+  }, {
+    getWorkBuddyAuth: () => auth,
+    workbuddyAdapters: { workbuddy: wbAdapter },
+    ideAdapters: { trae: ideAdapter },
+    notifyModelsUpdated: (provider) => notified.push(provider),
+    fetchImpl: async () => ({ ok: false, status: 404, text: async () => '' }),
+  })
+  assert.deepEqual(invalidated, ['workbuddy', 'ide:trae-cn'])
+  assert.deepEqual(notified, ['cn', 'trae-cn'])
+})
+
+test('登出 / 登录成功都会通知宿主刷新模型选择器', async () => {
+  const notified = []
+  const invalidated = []
+  const wb = fakeWorkBuddyLogin()
+  wb.loginStatus = (realm) => ({ realm, pending: false, result: { ok: true }, account: { nickname: 'n' } })
+  await withServer(async ({ call }) => {
+    await call('/workbuddy/login?realm=cn')
+    await call('/workbuddy/logout', 'POST', { realm: 'cn' })
+  }, {
+    workbuddyLogin: wb,
+    workbuddyAdapters: { workbuddy: { realm: 'cn', invalidate: () => invalidated.push('cn') } },
+    notifyModelsUpdated: (provider) => notified.push(provider),
+  })
+  assert.deepEqual(notified, ['cn', 'cn'])
+  assert.deepEqual(invalidated, ['cn', 'cn'])
+})
+
+test('turn-cost：余额快照差值给出每轮额度消耗', async () => {
+  // 计费摘要按调用次数递减：第一次剩 90，第二次剩 87.5 → 这一轮花了 2.5
+  const remainings = [90, 87.5]
+  let calls = 0
+  const fetchImpl = async () => ({
+    ok: true,
+    text: async () => JSON.stringify({
+      code: 0,
+      data: {
+        IsPaidUser: true,
+        CreditGroups: [{ Kind: 'plan_base', CycleTotalCapacity: '100', CycleUsedCapacity: String(100 - remainings[Math.min(calls++, remainings.length - 1)]) }],
+      },
+    }),
+  })
+  const auth = {
+    loggedIn: true,
+    realm: 'cn',
+    state: { realm: 'cn', uid: 'u1', domain: 'copilot.tencent.com' },
+    accessToken: async () => 'tok',
+    summary: () => ({ nickname: 'n' }),
+  }
+  await withServer(async ({ call }) => {
+    const first = await call('/turn-cost?provider=workbuddy')
+    assert.equal(first.status, 200)
+    assert.equal(first.data.ok, true)
+    assert.equal(first.data.remaining, 90)
+    assert.equal(first.data.delta, null, '第一次没有上一次快照，不能凭空给差')
+
+    const second = await call('/turn-cost?provider=workbuddy')
+    assert.equal(second.data.delta, 2.5)
+    assert.equal(second.data.unit, '积分')
+  }, { fetchImpl, getWorkBuddyAuth: () => auth, quotaTtlMs: 0 })
+})
+
+test('turn-cost：未知 / 无接口的 provider 如实说查不到，不编数字', async () => {
+  await withServer(async ({ call }) => {
+    const unknown = await call('/turn-cost?provider=')
+    assert.equal(unknown.data.ok, false)
+    assert.equal(unknown.data.reason, 'unknown-provider')
+
+    // Codex 订阅官方没有 usage 接口 → 不返回额度
+    const codex = await call('/turn-cost?provider=sub:nope')
+    assert.equal(codex.data.ok, false)
+    assert.equal(codex.data.reason, 'unavailable')
+  }, { quotaTtlMs: 0 })
 })
