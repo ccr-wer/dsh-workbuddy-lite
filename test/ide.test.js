@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { decryptTcValue, writeOwnCredential, readOwnCredential } from '../lib/ide-credentials.js'
-import { parseTraeModels, prepareTraeBody, prepareTraeBodyWithImages, traeHeaders, safeModel, TRAE_AGENT_HOST } from '../lib/ide-protocol.js'
+import { parseTraeModels, prepareTraeBody, prepareTraeBodyWithImages, traeHeaders, safeModel, deviceIdFor, sessionIdFor, marketUserIdFor, TRAE_AGENT_HOST } from '../lib/ide-protocol.js'
 import { traeChunksFromText, parseTraeEvent, SseState } from '../lib/ide-stream.js'
 import { describeIdePlatforms, IDE_PLATFORMS, getIdeCredential } from '../lib/ide-platforms.js'
 import { addAccount, listAccounts, removeAccount } from '../lib/ide-accounts.js'
@@ -182,6 +182,32 @@ test('鉴权头带 X-Uid，且 token 不出现在日志字段里', () => {
   assert.equal(h['X-Cloudide-Token'], 'SECRET')
   assert.equal(h.Accept, 'text/event-stream')
   assert.ok(!Object.keys(h).some((k) => /log|trace/i.test(k)))
+})
+
+test('TRAE 设备指纹：与源码自检向量一致，稳定且按 uid 隔离', () => {
+  // traework2api-android TraeUpstream.kt 的实测自检向量（deviceId / marketUserId）。
+  assert.equal(deviceIdFor('1234567890123456'), '413174708280782')
+  assert.equal(marketUserIdFor('1234567890123456'), '746608f9-7f37-4960-b4c7-8553cec6d366')
+  assert.equal(deviceIdFor('9876543210'), '630512735296035')
+  // 同 uid 稳定、不同 uid 不同，三件套互不撞。
+  assert.equal(deviceIdFor('a'), deviceIdFor('a'))
+  assert.notEqual(deviceIdFor('a'), deviceIdFor('b'))
+  assert.notEqual(sessionIdFor('a'), sessionIdFor('b'))
+  assert.notEqual(marketUserIdFor('a'), marketUserIdFor('b'))
+  assert.match(deviceIdFor('u'), /^\d{15}$/)
+  assert.match(sessionIdFor('u'), /^[0-9a-f]{64}$/)
+  assert.match(marketUserIdFor('u'), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+})
+
+test('TRAE 请求头带齐设备身份，缺一即触发上游 4011', () => {
+  const h = traeHeaders('SECRET', '1747545184025248')
+  assert.equal(h['X-Market-User-Id'], marketUserIdFor('1747545184025248'))
+  assert.equal(h['X-Device-Id'], deviceIdFor('1747545184025248'))
+  assert.equal(h['Vscode-Sessionid'], sessionIdFor('1747545184025248'))
+  assert.equal(h['X-Market-Client-Id'], 'VSCode 1.107.1')
+  assert.equal(h['X-Lgw-Req-Sdk-Type'], '3')
+  assert.equal(h['X-User-Region'], 'CN')
+  assert.equal(h['Package-Type'], 'stable_cn')
 })
 
 test('SSE 命名事件解析：国内带 event / 国际按字段推断', () => {
