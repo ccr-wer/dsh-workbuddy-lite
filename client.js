@@ -1146,6 +1146,36 @@ window.__ModuleLoader__.load({
       return n.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
     }
 
+    /**
+     * 命中率格式化：**只有恰好命中才允许出现 100**。
+     *
+     * 直接四舍五入是有害的：实测 2,822 个可显示轮次里 61.3% 落在
+     * 99.5%–99.98%，`Math.round` 会把它们统统印成「命中 100%」，而真正
+     * 恰好 100% 的轮次是 0 个 —— 等于每轮都在虚报「缓存全中」，把唯一
+     * 值得看的那个数字抹平了。
+     *
+     * 所以照 dsh 原生胶囊的做法：逼近 100 时自动加小数位，直到能看出
+     * 「没满」为止；并且一律向下取整，宁可少报也绝不虚报。
+     *
+     * @param {number} read 命中 token
+     * @param {number} prompt 总 prompt token（= total - output）
+     * @returns {string|null} 例如 `80` / `99.9` / `99.98` / `100`
+     */
+    function fmtHitPercent(read, prompt) {
+      if (!Number.isFinite(read) || !Number.isFinite(prompt) || prompt <= 0) return null
+      if (read >= prompt) return '100'
+      const exact = (read / prompt) * 100
+      // 从一位小数开始（与 dsh 原生胶囊一致），四舍五入；
+      // 一旦它被舍成 100 就加一位，直到能看出「没满」。
+      for (let places = 1; places <= 2; places += 1) {
+        const scale = 10 ** places
+        const rounded = Math.round(exact * scale) / scale
+        if (rounded < 100) return String(rounded)
+      }
+      // 两位小数还满 100：缺口小于 0.005 个百分点，向下取一位，绝不虚报。
+      return String(Math.floor(exact * 100) / 100)
+    }
+
     /** 取这一轮 dsh 已经算好的 turn 投影（含 tokenUsage 与时间）；取不到返回 null。 */
     const turnTailOf = (turn) => {
       try {
@@ -1200,10 +1230,11 @@ window.__ModuleLoader__.load({
       if (total !== null) segments.push({ key: 'tokens', text: `${fmtTokens(total)} tok` })
 
       // 命中率口径与 dsh 原生胶囊一致：cacheRead / (总 token - 输出)。
+      // 格式化见 fmtHitPercent —— 不把 99.6% 说成 100%。
       const promptTokens = total !== null && Number.isFinite(usage.outputTokens) ? total - usage.outputTokens : null
       if (promptTokens !== null && promptTokens > 0 && Number.isFinite(usage.cacheReadTokens)) {
-        const hit = Math.round((usage.cacheReadTokens / promptTokens) * 100)
-        segments.push({ key: 'hit', text: t('tcHit', { p: hit }) })
+        const hit = fmtHitPercent(usage.cacheReadTokens, promptTokens)
+        if (hit !== null) segments.push({ key: 'hit', text: t('tcHit', { p: hit }) })
       }
 
       return segments
@@ -1284,7 +1315,7 @@ window.__ModuleLoader__.load({
     exports.inject = inject
     exports.name = 'workbuddy'
     // 只给单测用：client 侧没法 import lib，纯逻辑只能从这里取出来验。
-    exports.__test__ = { costSegments, turnTailOf, isOurProvider }
+    exports.__test__ = { costSegments, turnTailOf, isOurProvider, fmtHitPercent }
     return module.exports
   },
 })

@@ -118,6 +118,43 @@ test('回合结尾：只有余额（首次采样 / 快照复用）时说「余�
   assert.deepEqual(segments.map((s) => s.text), ['额度 余 1200', 'Qwen3-Coder', '300 tok'])
 })
 
+test('命中率：只有恰好命中才显示 100，逼近时加小数位而不是虚报', () => {
+  const { fmtHitPercent } = loadBundle().__test__
+
+  // 恰好全中 → 100
+  assert.equal(fmtHitPercent(1000, 1000), '100')
+  // 常见工作负载：缺口 0.1~0.5 个百分点，必须能看出「没满」
+  assert.equal(fmtHitPercent(996, 1000), '99.6')
+  assert.equal(fmtHitPercent(9990, 10000), '99.9')
+  // 缺口极小时继续加小数位，仍然不能变成 100
+  assert.equal(fmtHitPercent(99996, 100000), '99.99')
+  assert.notEqual(fmtHitPercent(999999, 1000000), '100')
+  // 普通情况保持一位小数，不要无谓地长
+  assert.equal(fmtHitPercent(800, 1000), '80')
+  assert.equal(fmtHitPercent(0, 1000), '0')
+  assert.equal(fmtHitPercent(809, 1000), '80.9')
+  assert.equal(fmtHitPercent(899, 1000), '89.9')
+  // 非法输入不返回字符串，让调用方整段不显示
+  assert.equal(fmtHitPercent(100, 0), null)
+  assert.equal(fmtHitPercent(NaN, 1000), null)
+})
+
+test('命中率：真实样本里 61% 的轮次会被四舍五入成假的 100%，现在不会了', () => {
+  const { costSegments } = loadBundle().__test__
+  // 取自真实会话日志：in=605 read=22528 out=398 total=23531
+  const usage = {
+    totalTokens: 23531,
+    outputTokens: 398,
+    cacheReadTokens: 22528,
+    routes: [{ provider: 'workbuddy', model: 'deepseek-v4.1-flash' }],
+  }
+  const segments = costSegments(usage, null, t)
+  const hit = segments.find((s) => s.key === 'hit')
+  assert.ok(hit, '应当显示命中率')
+  // 22528 / 23133 = 97.4%，不能被说成别的
+  assert.equal(hit.text, '命中 97.4%')
+})
+
 test('回合结尾：查不到额度就整段不显示（不出现「—」占位）', () => {
   const { costSegments } = loadBundle().__test__
   const segments = costSegments(
