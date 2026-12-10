@@ -80,8 +80,11 @@ test('buildAuthorizeUrl：claude 走本机 loopback 回调（带 code=true），
   const gemini = new URL(buildAuthorizeUrl('gemini', 'http://127.0.0.1:9/oauth-callback').authUrl)
   assert.equal(gemini.origin + gemini.pathname, 'https://accounts.google.com/o/oauth2/v2/auth')
   assert.equal(gemini.searchParams.get('access_type'), 'offline')
-  assert.equal(gemini.searchParams.get('prompt'), 'consent')
+  // 强制选账号，避免静默登进默认（可能没订阅）的账号
+  assert.equal(gemini.searchParams.get('prompt'), 'select_account consent')
+  // Antigravity 网关必需的 scope
   assert.ok(gemini.searchParams.get('scope').includes('cloud-platform'))
+  assert.ok(gemini.searchParams.get('scope').includes('/auth/aicode'))
 })
 
 test('parseCodeInput：code / code#state / 完整 URL / 校验 state', () => {

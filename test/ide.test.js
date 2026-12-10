@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { decryptTcValue, writeOwnCredential, readOwnCredential } from '../lib/ide-credentials.js'
-import { parseTraeModels, prepareTraeBody, traeHeaders, safeModel, TRAE_AGENT_HOST } from '../lib/ide-protocol.js'
+import { parseTraeModels, prepareTraeBody, prepareTraeBodyWithImages, traeHeaders, safeModel, TRAE_AGENT_HOST } from '../lib/ide-protocol.js'
 import { traeChunksFromText, parseTraeEvent, SseState } from '../lib/ide-stream.js'
 import { describeIdePlatforms, IDE_PLATFORMS, getIdeCredential } from '../lib/ide-platforms.js'
 import { addAccount, listAccounts, removeAccount } from '../lib/ide-accounts.js'
@@ -135,6 +135,44 @@ test('TRAE 请求体：reasoning / image / tool-addition 等私有 block 绝不�
   // tool-call 仍然走 tool_calls。
   assert.equal(body.messages[0].tool_calls[0].function_call.name, 'echo')
   assert.equal(body.messages[1].tool_call_id, 'c1')
+})
+
+test('TRAE 异步构造：有解析器时把图片作为 image_url data URL 真实发出', async () => {
+  const PNG = 'data:image/png;base64,iVBORw=='
+  const options = {
+    model: 'deepseek-v4.1-flash',
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: '看图' },
+        { type: 'image', attachment: { attachmentId: 'sha256:abc', mediaType: 'image/png', bytes: 4 } },
+      ],
+    }],
+  }
+  const seen = []
+  const resolveImage = async (block) => { seen.push(block); return PNG }
+
+  const body = await prepareTraeBodyWithImages(options, resolveImage)
+  assert.equal(seen.length, 1)
+  const content = body.messages[0].content
+  assert.deepEqual(content[0], { type: 'text', text: '看图' })
+  assert.deepEqual(content[1], { type: 'image_url', image_url: { url: PNG } })
+  assert.ok(!JSON.stringify(content).includes('图片未随请求发送'), '不该再发文本占位')
+
+  // 同步版仍是文本占位（无附件服务的兼容路径）
+  const sync = prepareTraeBody(options)
+  assert.ok(JSON.stringify(sync.messages).includes('[图片未随请求发送：'), '同步版仍降级成文本占位')
+})
+
+test('TRAE 异步构造：图片解析失败会 reject，不发半张图', async () => {
+  const options = {
+    model: 'm',
+    messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'a1' } }] }],
+  }
+  await assert.rejects(
+    () => prepareTraeBodyWithImages(options, async () => { throw new Error('IMAGE_OFFLOAD_REQUIRED') }),
+    /IMAGE_OFFLOAD_REQUIRED/,
+  )
 })
 
 test('鉴权头带 X-Uid，且 token 不出现在日志字段里', () => {

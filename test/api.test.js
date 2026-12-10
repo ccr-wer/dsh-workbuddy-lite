@@ -185,6 +185,38 @@ test('一键登录 API：发起 → 轮询 → Claude 粘贴提交；未注入�
   })
 })
 
+test('Gemini/Antigravity：一键登录可用，导入时按账号真实模型探测', async () => {
+  const oauth = fakeOauthLogin()
+  let probed = 0
+  const probeAccount = async (account) => {
+    probed += 1
+    return {
+      ...account,
+      modelList: [{ id: 'gemini-3-flash', name: 'Gemini 3 Flash', available: true, locked: false }],
+      models: ['gemini-3-flash'],
+      probedAt: new Date().toISOString(),
+    }
+  }
+  await withServer(async ({ call }) => {
+    const start = await call('/subscriptions/login', 'POST', { provider: 'gemini' })
+    assert.equal(start.status, 200)
+    assert.equal(start.data.ok, true)
+    // oauthLogin 真的被调用了（pending 变 true）
+    const st = await call('/subscriptions/login?provider=gemini')
+    assert.equal(st.data.pending, true)
+
+    const imported = await call('/subscriptions/import', 'POST', {
+      provider: 'gemini',
+      // oauth_creds.json 的形状是 snake_case
+      credentials: { access_token: 'x', refresh_token: 'y' },
+    })
+    assert.equal(imported.status, 200)
+    assert.equal(imported.data.account.provider, 'gemini')
+    assert.deepEqual(imported.data.account.models, ['gemini-3-flash'])
+    assert.equal(probed, 1)
+  }, { oauthLogin: oauth, probeAccount })
+})
+
 test('一键登录 API：WorkBuddy 登录 / 状态 / 登出', async () => {
   const wb = fakeWorkBuddyLogin()
   await withServer(async ({ call }) => {

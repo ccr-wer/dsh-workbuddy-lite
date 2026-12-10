@@ -7,11 +7,13 @@
 | WorkBuddy 国内版 / 国际版 | 你自己的 WorkBuddy 账号（默认接入） | WorkBuddy 官方 |
 | ChatGPT / Codex | 订阅账号，设置页一键登录或导入 CLI 凭据 | `chatgpt.com/backend-api/codex` |
 | Claude Pro / Max | 订阅账号，同上 | `api.anthropic.com/v1/messages` |
-| Gemini Code Assist | 订阅账号，同上 | `cloudcode-pa.googleapis.com` |
+| Antigravity（反重力） | Google 账号一键登录（Gemini CLI 停服后的继任者）；模型清单按账号真实权限拉取 | `daily-cloudcode-pa.googleapis.com/v1internal` |
 | TRAE 国内版 / 国际版 | 复用桌面端已登录的账号（只读） | SOLO 网关 |
 | Qoder 国内网关 / qoder.com 账号 | 设置页设备授权登录，或读桌面端登录态 | Qoder COSY 网关 |
 
 不需要 API Key、不需要中转进程——插件直接实现 dsh 的 `LlmAdapter`，登录后模型直接出现在模型选择器里，导入即热更新。本项目只面向已有合法账号/订阅的用户，请遵守各服务条款。
+
+> **关于 Gemini / Antigravity**：Google 于 2026-06-18 停掉个人账号的 Gemini Code Assist 与 Gemini CLI 登录，统一迁到 Antigravity。本插件的 Google 通道已整体切到 Antigravity 网关：设置页一键登录用 Antigravity 自己的 OAuth client，导入时用 `loadCodeAssist` + `fetchAvailableModels` 拉账号真实模型清单（过滤内部 / disabled 型号），对话走 `daily-cloudcode-pa` 的内部 SSE 接口。若上游返回 `403 SUBSCRIPTION_REQUIRED / #3501`（账号无可用许可）或 `403 UNSUPPORTED_LOCATION / 1008`（账号或网络地区不受支持），属于账号/地区资格问题，插件会给出明确提示——这类错误改客户端配置无法绕过，请换用有 Google AI Pro/Ultra 订阅且地区受支持的账号。本项目只面向已有合法订阅的用户，请遵守各服务条款。
 
 安装：`dsh plugin add dsh-workbuddy-lite`（npm 包名）。
 
@@ -19,7 +21,7 @@
 
 **模型接入**
 - WorkBuddy 国内版 / 国际版，多路由可共存（配置见下）
-- 三家订阅：设置页一键 OAuth 登录（官方端点 + PKCE），或导入官方 CLI 凭据；登录即导入，不影响本机已装的官方 CLI
+- Codex / Claude 订阅：设置页一键 OAuth 登录（官方端点 + PKCE），或导入官方 CLI 凭据；登录即导入，不影响本机已装的官方 CLI
 - 令牌过期自动刷新（含 Claude，access token 8 小时一换）；Codex 的 API-Key 模式凭据会被识别并标记（不算订阅）
 - TRAE 国内 / 国际版：直接读桌面端登录态（tc 加密解密，只读不改文件），不用二次登录，也不占端口、不跑桥接进程
 - Qoder 国内网关 / qoder.com 账号：优先读桌面端已登录的账号（Windows 走系统 DPAPI 只读解密）；没有则走官方设备授权登录（PKCE + 轮询）。按账号体系与 `authenticationContext` 里的 openapi host 选网关，GitHub / Google / 邮箱只是登录方式，不代表产品版本。token 存 dsh home 下独立文件（0600）；refresh token 轮换自动写回
@@ -54,12 +56,12 @@
 - **额度动态读取**：点「刷新额度」实时拉上游余额 —— TRAE 国内版读积分余额，Qoder 读套餐剩余额度并标记是否耗尽；设置页打开时也会拉一次
 - **一键领取**每日积分（国内版「Buddy 加油站」，已领过会如实显示）、刷新余额、续费直达定价页、令牌刷新
 - 订阅账号卡（与平台卡同一套布局）：套餐徽标、可用/总模型数、到期时间、**刷新模型**、升级直达、模型清单（可用 / 需升级一目了然）
-- Claude 订阅真实额度（5 小时 / 7 天窗口已用百分比 + 重置时间）；Codex / Gemini 官方未开放查询，如实标注
+- Claude 订阅真实额度（5 小时 / 7 天窗口已用百分比 + 重置时间）；Codex 官方未开放查询，如实标注
 - 配色全部走 dsh 官方 `--dsw-alias-*` 主题 token，**暗色模式自动跟随**，不需要额外配置；`test/client-css.test.js` 会静态校验样式里没有失效 token、没有硬编码颜色
 
 **图片理解**
 - 目录里支持视觉的模型（国内 24 个 / 国际 30 个）可直接拖图对话
-- 订阅三家（Codex / Claude / Gemini）同样支持图片
+- 订阅账号（Codex / Claude）同样支持图片
 
 **错误提示**
 - 额度、上下文、网络三类失败分开讲：`HTTP 429` 是额度窗口用完，`HTTP 400 + context length` 是上下文超限，`fetch failed` 一律是传输层没连上（代理 / DNS / 超时），不会混成一句看不懂的报错

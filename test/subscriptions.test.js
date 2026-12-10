@@ -96,10 +96,14 @@ test('discover 即使没登录也返回三家 CLI，并给出登录命令', () =
     assert.ok(Array.isArray(result))
     assert.equal(result.length, 3)
     assert.deepEqual(result.map((r) => r.provider), ['codex', 'claude', 'gemini'])
+    // 三家都没登录 → missing，走设置页一键登录（或本机 CLI）
     assert.ok(result.every((r) => r.status === 'missing' && r.importable === false))
     assert.ok(result[0].note.includes('codex login'))
     assert.ok(result[1].note.includes('claude login'))
-    assert.ok(result[2].note.includes('gemini auth login'))
+    // Gemini 已切到 Antigravity：一键登录提示，不再让人跑停服的 gemini auth login
+    assert.equal(result[2].label.includes('Antigravity'), true)
+    assert.ok(result[2].note.includes('一键登录'))
+    assert.ok(!result[2].note.includes('gemini auth login'), '不该再让人去跑停服的 gemini auth login')
   } finally {
     if (previousDsh === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previousDsh
@@ -173,7 +177,10 @@ test('三种请求体构造各自带上关键字段', async () => {
   assert.equal(responses.input[0].content[0].type, 'input_text')
   const gemini = buildGeminiBody(opts, { mapped, project: 'p1', maxTokens: 100 })
   assert.equal(gemini.project, 'p1')
-  assert.equal(gemini.contents[0].role, 'user')
+  assert.equal(gemini.model, 'm')
+  assert.equal(gemini.userAgent, 'antigravity')
+  assert.ok(/^agent\//.test(gemini.requestId))
+  assert.equal(gemini.request.contents[0].role, 'user')
 })
 
 test('DEFAULT_MODELS 覆盖三家订阅', () => {
@@ -222,11 +229,11 @@ test('Responses SSE → StreamChunk，并上报 cached_tokens', async () => {
   assert.equal(usage.totalTokens, 10)
 })
 
-test('Gemini SSE → StreamChunk，并上报 cachedContentTokenCount', async () => {
+test('Gemini SSE → StreamChunk，展开 Antigravity 的 response 外层并上报缓存', async () => {
   const response = sseResponse([
-    'data: {"candidates":[{"content":{"parts":[{"text":"Gem"}]}}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"cachedContentTokenCount":2}}',
+    'data: {"response":{"candidates":[{"content":{"parts":[{"text":"Gem"}]}}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"cachedContentTokenCount":2}},"traceId":"t1"}',
     '',
-    'data: {"candidates":[{"content":{"parts":[{"text":"ini"}]}}]}',
+    'data: {"response":{"candidates":[{"content":{"parts":[{"text":"ini"}]}}]},"traceId":"t2"}',
   ])
   const { text, usage } = await collect(parseGeminiStream(response, {}))
   assert.equal(text, 'Gemini')
@@ -234,6 +241,23 @@ test('Gemini SSE → StreamChunk，并上报 cachedContentTokenCount', async () 
   assert.equal(usage.outputTokens, 2)
   assert.equal(usage.cacheReadTokens, 2)
   assert.equal(usage.totalTokens, 7)
+})
+
+test('Gemini SSE 兼容老格式（无 response 外层），thought 块走 reasoning 不当正文', async () => {
+  const response = sseResponse([
+    'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"想一想"},{"text":"答案"}]}}]}',
+  ])
+  const chunks = []
+  let text = ''
+  let reasoning = ''
+  for await (const chunk of parseGeminiStream(response, {})) {
+    chunks.push(chunk.type)
+    if (chunk.type === 'text-delta') text += chunk.text
+    if (chunk.type === 'reasoning-delta') reasoning += chunk.text
+  }
+  assert.equal(reasoning, '想一想')
+  assert.equal(text, '答案')
+  assert.ok(chunks.includes('reasoning-delta'))
 })
 
 test('订阅账号持久化：原子写与读取', () => {
@@ -283,8 +307,8 @@ test('图片传输：三家 wire 各自的图片格式（Claude base64 / Codex i
 
   // Gemini：inlineData
   const gemini = buildGeminiBody(opts, { mapped, project: 'p1', maxTokens: 100 })
-  assert.deepEqual(gemini.contents[0].parts[0], { inlineData: { mimeType: 'image/png', data: 'QUJD' } })
-  assert.equal(gemini.contents[0].parts[1].text, '看图')
+  assert.deepEqual(gemini.request.contents[0].parts[0], { inlineData: { mimeType: 'image/png', data: 'QUJD' } })
+  assert.equal(gemini.request.contents[0].parts[1].text, '看图')
 
   // 无图消息：content/parts 与旧版形状一致（协议漂移最小化）
   const plainMapped = await flattenMessages({ model: 'm', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
