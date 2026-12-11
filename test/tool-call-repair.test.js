@@ -79,3 +79,44 @@ test('没有 tools 白名单时不校验 name（宽松模式）', () => {
   const events = r.push('[tool_call id=x name=whatever] {"a":1}')
   assert.equal(events[0].call.name, 'whatever')
 })
+
+// 回归：有模型把整段输出压成一行、用字面 `\n` 当换行符，标记头与参数之间
+// 隔的是两个可见字符。只认 `\s` 时会被判成「JSON 还没开始」，整段泄漏成正文。
+test('字面 \\n 分隔标记头与参数 JSON 时仍能还原', () => {
+  const r = createTextToolCallRepairer({ tools: PWSh, newId: fixedId })
+  const events = r.push(String.raw`说明文字\n[tool_call id=x name=pwsh]\n{"command":"ls"}`)
+  assert.equal(events.length, 2)
+  assert.equal(events[0].text, String.raw`说明文字\n`)
+  assert.equal(events[1].call.name, 'pwsh')
+  assert.equal(events[1].call.arguments, '{"command":"ls"}')
+})
+
+test('标记头内部用字面 \\n 分隔字段也能还原', () => {
+  const r = createTextToolCallRepairer({ tools: PWSh, newId: fixedId })
+  const events = r.push(String.raw`[tool_call\nid=x\nname=pwsh]\n{"command":"ls"}`)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].call.name, 'pwsh')
+})
+
+test('字面分隔符跨 chunk 时不提前泄漏', () => {
+  const r = createTextToolCallRepairer({ tools: PWSh, newId: fixedId })
+  // 切在 `\n` 的中间：先来反斜杠，再来 n
+  assert.deepEqual(r.push('[tool_call id=x name=pwsh] ' + '\\'), [])
+  const events = r.push('n{"command":"ls"}')
+  assert.equal(events.length, 1)
+  assert.equal(events[0].call.name, 'pwsh')
+})
+
+test('id / name 带引号时按去引号后的名字校验', () => {
+  const r = createTextToolCallRepairer({ tools: PWSh, newId: fixedId })
+  const events = r.push('[tool_call id="call_x" name="pwsh"] {"a":1}')
+  assert.equal(events.length, 1)
+  assert.equal(events[0].call.name, 'pwsh')
+  assert.equal(events[0].call.raw, 'call_x')
+})
+
+test('非白名单 name 原样保留原文（含分隔符），不重排格式', () => {
+  const r = createTextToolCallRepairer({ tools: PWSh, newId: fixedId })
+  const src = String.raw`[tool_call id=x name=nope]\n{"a":1}`
+  assert.deepEqual(r.push(src), [{ text: src }])
+})

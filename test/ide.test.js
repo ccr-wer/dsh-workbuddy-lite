@@ -558,6 +558,26 @@ test('repairFrames 把跨帧的文本工具调用还原成结构化 tool-call bl
   assert.ok(chunks.some((c) => c.type === 'finish' && c.reason?.kind === 'tool-calls'))
 })
 
+// 回归：截图里那次泄漏——模型把整段输出压成一行，用字面 `\n` 当换行符，
+// 标记头与参数之间不是空白而是反斜杠 + n。修复前整段被当正文吐出去。
+test('repairFrames 认得字面 \\n 分隔的文本工具调用', async () => {
+  const raw = String.raw`先量一下接缝。[tool_call id=call_01_pRnGAKCy1Mc9XBdPz2q3300 name=read_image]\n{"file_path": "D:\\shots\\wall.png"}`
+  const frames = [{ choices: [{ index: 0, delta: { content: raw }, finish_reason: null }] }]
+  async function* source() { for (const frame of frames) yield frame }
+
+  const chunks = []
+  for await (const chunk of translateStream(repairFrames(source(), { tools: [{ name: 'read_image' }] }), {})) {
+    chunks.push(chunk)
+  }
+
+  const text = chunks.filter((c) => c.type === 'text-delta').map((c) => c.text).join('')
+  assert.equal(text, '先量一下接缝。')
+  const end = chunks.find((c) => c.type === 'block-end' && c.block?.type === 'tool-call')
+  assert.ok(end, '应产出结构化 tool-call block')
+  assert.equal(end.block.name, 'read_image')
+  assert.deepEqual(JSON.parse(end.block.arguments), { file_path: 'D:\\shots\\wall.png' })
+})
+
 test('repairFrames 没有工具清单时原样透传，不破坏压缩摘要', async () => {
   const raw = '[tool_call id=x name=f] {"a":1}'
   const frames = [{ choices: [{ index: 0, delta: { content: raw }, finish_reason: null }] }]
