@@ -10,7 +10,7 @@ import { traeChunksFromText, parseTraeEvent, SseState } from '../lib/ide-stream.
 import { describeIdePlatforms, IDE_PLATFORMS, getIdeCredential } from '../lib/ide-platforms.js'
 import { addAccount, listAccounts, removeAccount } from '../lib/ide-accounts.js'
 import { QODER, QODER_GLOBAL, buildQoderMessages, buildQoderMessagesWithImages, normalizeQoderToolChoice, normalizeQoderTools, parseQoderModels, qDecode, qEncode, toQoderRequest, toQoderRequestWithImages } from '../lib/qoder-protocol.js'
-import { detectUpstreamError, qoderUpstreamDetail } from '../lib/qoder-stream.js'
+import { detectUpstreamError, isQoderQuotaError, qoderUpstreamDetail } from '../lib/qoder-stream.js'
 import { qoderAdapterMessages, repairFrames } from '../lib/qoder-adapter.js'
 import { translateStream } from '../lib/adapter.js'
 
@@ -427,6 +427,23 @@ test('Qoder 上游错误挖到 data: 二次信封里的 invalid_parameter_error'
   assert.match(text, /messages must not be empty/)
   assert.doesNotMatch(text, /\[object Object\]/)
   assert.match(qoderUpstreamDetail({ error: { details: 'data: {"error":{"code":"x"}}' } }), /x/)
+})
+
+test('Qoder 当日次数用尽：英文原文翻成中文，并归入额度类错误', () => {
+  const wrapper = {
+    statusCodeValue: 403,
+    statusCode: 'FORBIDDEN',
+    body: JSON.stringify({ code: 'billing_error', message: 'Billing daily count exceeded' }),
+  }
+  const text = detectUpstreamError(`data: ${JSON.stringify(wrapper)}\n\n`)
+  assert.match(text, /HTTP 403 FORBIDDEN/)
+  assert.match(text, /当日计费次数已用完/)
+  assert.doesNotMatch(text, /Billing daily count exceeded/)
+
+  assert.equal(isQoderQuotaError(text), true)
+  assert.equal(isQoderQuotaError('Qoder 上游错误（HTTP 403）：当日计费次数已用完'), true)
+  assert.equal(isQoderQuotaError('insufficient credits'), true)
+  assert.equal(isQoderQuotaError('模型目录拉取失败：连接超时'), false)
 })
 
 test('Qoder 消息折叠：dsh block 数组、工具调用、system-only 都能生成合法 prompt', () => {
