@@ -1009,7 +1009,8 @@ window.__ModuleLoader__.load({
           candidates.length === 0
             ? h('p', { className: 'wb-desc' }, t('noCandidates'))
             : candidates.map(c => {
-                const badge = c.status === 'missing' ? t('notLoggedIn')
+                const badge = c.imported ? t('imported')
+                  : c.status === 'missing' ? t('notLoggedIn')
                   : c.status === 'invalid' ? t('invalid')
                   : c.kind === 'builtin' ? t('builtin')
                   : t('detected')
@@ -1024,8 +1025,9 @@ window.__ModuleLoader__.load({
                       [c.account, c.note, c.expiresAt ? `valid until ${new Date(c.expiresAt).toLocaleDateString()}` : '']
                         .filter(Boolean).join(' · '))),
                   h('div', { className: 'wb-row-actions' },
-                    // OAuth 一键登录：未登录（或凭据异常）时都可以从这里直接登录并导入
-                    oauthProvider && (c.status === 'missing' || c.status === 'invalid') && h('button', {
+                    // OAuth 一键登录：未登录（或凭据异常）时给；已接入的不再重复给，
+                    // 否则看起来像「登录没生效」。
+                    oauthProvider && !c.imported && (c.status === 'missing' || c.status === 'invalid') && h('button', {
                       className: 'wb-btn wb-btn-primary', disabled: busy || isLoggingIn,
                       onClick: () => startSubLogin(c.provider),
                     }, t('oauthLoginBtn')),

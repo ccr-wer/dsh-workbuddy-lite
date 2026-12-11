@@ -9,9 +9,10 @@ import { parseTraeModels, prepareTraeBody, prepareTraeBodyWithImages, traeHeader
 import { traeChunksFromText, parseTraeEvent, SseState } from '../lib/ide-stream.js'
 import { describeIdePlatforms, IDE_PLATFORMS, getIdeCredential } from '../lib/ide-platforms.js'
 import { addAccount, listAccounts, removeAccount } from '../lib/ide-accounts.js'
-import { QODER, QODER_GLOBAL, buildQoderMessages, normalizeQoderToolChoice, normalizeQoderTools, parseQoderModels, qDecode, qEncode, toQoderRequest } from '../lib/qoder-protocol.js'
+import { QODER, QODER_GLOBAL, buildQoderMessages, buildQoderMessagesWithImages, normalizeQoderToolChoice, normalizeQoderTools, parseQoderModels, qDecode, qEncode, toQoderRequest, toQoderRequestWithImages } from '../lib/qoder-protocol.js'
 import { detectUpstreamError, qoderUpstreamDetail } from '../lib/qoder-stream.js'
-import { qoderAdapterMessages } from '../lib/qoder-adapter.js'
+import { qoderAdapterMessages, repairFrames } from '../lib/qoder-adapter.js'
+import { translateStream } from '../lib/adapter.js'
 
 // 单测必须与本机真实桌面端登录态隔离：TRAE / Qoder 的凭据都在 %APPDATA% 下，
 // 读真实数据既慢（Qoder 要跑一次 DPAPI + PowerShell），又会让断言随机器状态变化。
@@ -334,6 +335,22 @@ test('Qoder 自定义 base64 编解码可逆；模型解析不过滤 enable:fals
   assert.deepEqual(models, [{ id: 'qfmodel', displayName: 'Flash', category: 'public' }])
 })
 
+test('Qoder 模型解析上报上游真实窗口，缺字段才留空', () => {
+  const models = parseQoderModels({
+    chat: [
+      { key: 'dfmodel', display_name: 'DeepSeek-Flash', max_input_tokens: 1000000 },
+      { key: 'mmodel_latest', display_name: 'MiniMax-M4', max_input_tokens: 180000 },
+      { key: 'nomax', display_name: 'NoMax', context_config: { '1M': { token_count: 1000000 }, '200K': { token_count: 200000, is_default: true } } },
+      { key: 'none', display_name: 'None' },
+    ],
+  })
+  const byId = (id) => models.find((m) => m.id === id)
+  assert.equal(byId('dfmodel').contextWindow, 1000000)
+  assert.equal(byId('mmodel_latest').contextWindow, 180000)
+  assert.equal(byId('nomax').contextWindow, 200000)
+  assert.equal(byId('none').contextWindow, undefined)
+})
+
 test('额度解析：TRAE total_balance 与 Qoder plan 结构都能读出来', async () => {
   const { summarizeUsage } = await import('../lib/ide-platforms.js')
   assert.deepEqual(
@@ -437,6 +454,62 @@ test('Qoder 消息折叠：dsh block 数组、工具调用、system-only 都能�
   assert.throws(() => toQoderRequest({ messages: [] }, 'qfmodel'), /请求内容为空/)
 })
 
+test('Qoder 图片：有解析器时真实塞 image_url data URL，图片 part 在 text 前', async () => {
+  const messages = [{ role: 'user', content: [
+    { type: 'text', text: '看图' },
+    { type: 'image', attachment: { mediaType: 'image/png' } },
+  ] }]
+  const url = 'data:image/png;base64,iVBORw=='
+  const folded = await buildQoderMessagesWithImages(messages, async () => url)
+  const user = folded.history.find((m) => m.role === 'user')
+  assert.deepEqual(user.contents[0], { type: 'image_url', image_url: { url } })
+  assert.deepEqual(user.contents[1], { type: 'text', text: '看图' })
+  assert.equal(folded.prompt, '看图')
+
+  const req = await toQoderRequestWithImages({ messages }, 'qfmodel', 'personal_standard', async () => url)
+  const reqUser = req.messages.find((m) => m.role === 'user')
+  assert.equal(reqUser.contents[0].image_url.url, url)
+  assert.equal(reqUser.contents[1].text, '看图')
+})
+
+test('Qoder 图片：无解析器时保持旧行为（图片被丢弃，纯文本）', () => {
+  const folded = buildQoderMessages([{ role: 'user', content: [
+    { type: 'text', text: '看图' },
+    { type: 'image', attachment: { mediaType: 'image/png' } },
+  ] }])
+  const user = folded.history.find((m) => m.role === 'user')
+  assert.equal(user.contents.length, 1)
+  assert.equal(user.contents[0].type, 'text')
+})
+
+test('Qoder 图片：纯图片消息（无文字）也能组成合法请求', async () => {
+  const url = 'data:image/jpeg;base64,AAAA'
+  const folded = await buildQoderMessagesWithImages(
+    [{ role: 'user', content: [{ type: 'image', attachment: { mediaType: 'image/jpeg' } }] }],
+    async () => url,
+  )
+  const user = folded.history.find((m) => m.role === 'user')
+  assert.ok(user.contents.some((p) => p.type === 'image_url' && p.image_url.url === url))
+  // 纯图片也带一个空 text part，符合上游 contents 结构。
+  assert.ok(user.contents.some((p) => p.type === 'text'))
+  const req = await toQoderRequestWithImages(
+    { messages: [{ role: 'user', content: [{ type: 'image', attachment: {} }] }] },
+    'qfmodel', 'personal_standard', async () => url,
+  )
+  assert.ok(req.messages.length >= 1)
+  assert.equal(req.chat_context.text.text, '[image]')
+})
+
+test('Qoder 图片：解析失败时 reject，不静默发空图', async () => {
+  await assert.rejects(
+    buildQoderMessagesWithImages(
+      [{ role: 'user', content: [{ type: 'image', attachment: {} }, { type: 'text', text: '看图' }] }],
+      async () => { throw new Error('图片读取失败') },
+    ),
+    /图片读取失败/,
+  )
+})
+
 test('Qoder adapter 把 dsh 的 options.system 并进消息，空 messages 不再直送上游', () => {
   const messages = qoderAdapterMessages({
     system: '你是助手',
@@ -447,6 +520,52 @@ test('Qoder adapter 把 dsh 的 options.system 并进消息，空 messages 不�
   const req = toQoderRequest({ messages }, 'qfmodel')
   assert.match(req.chat_context.text.text, /你是助手/)
   assert.match(req.chat_context.text.text, /你好/)
+})
+
+test('Qoder 带 tools 时 system 追加工具调用规范，避免模型模仿文本格式', () => {
+  const withTools = qoderAdapterMessages({
+    system: '你是助手',
+    messages: [],
+    tools: [{ type: 'function', function: { name: 'pwsh' } }],
+  })
+  assert.equal(withTools[0].role, 'system')
+  assert.match(withTools[0].content, /结构化 tool_calls/)
+  assert.match(withTools[0].content, /不要在正文里输出/)
+  // 没有 tools 时保持原样，不往 system 里塞无关内容。
+  const plain = qoderAdapterMessages({ system: '你是助手', messages: [] })
+  assert.equal(plain[0].content, '你是助手')
+})
+
+test('repairFrames 把跨帧的文本工具调用还原成结构化 tool-call block', async () => {
+  const frames = [
+    { choices: [{ index: 0, delta: { content: '好的，先看看。[tool_c' }, finish_reason: null }] },
+    { choices: [{ index: 0, delta: { content: 'all id=call_function_b1 name=pwsh] {"command":"ls"}' }, finish_reason: null }] },
+    { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] },
+  ]
+  async function* source() { for (const frame of frames) yield frame }
+
+  const chunks = []
+  for await (const chunk of translateStream(repairFrames(source(), { tools: [{ name: 'pwsh' }] }), {})) {
+    chunks.push(chunk)
+  }
+
+  const text = chunks.filter((c) => c.type === 'text-delta').map((c) => c.text).join('')
+  assert.equal(text, '好的，先看看。')
+  const end = chunks.find((c) => c.type === 'block-end' && c.block?.type === 'tool-call')
+  assert.ok(end, '应产出结构化 tool-call block')
+  assert.equal(end.block.name, 'pwsh')
+  assert.equal(end.block.arguments, '{"command":"ls"}')
+  assert.ok(chunks.some((c) => c.type === 'finish' && c.reason?.kind === 'tool-calls'))
+})
+
+test('repairFrames 没有工具清单时原样透传，不破坏压缩摘要', async () => {
+  const raw = '[tool_call id=x name=f] {"a":1}'
+  const frames = [{ choices: [{ index: 0, delta: { content: raw }, finish_reason: null }] }]
+  async function* source() { for (const frame of frames) yield frame }
+  const out = []
+  for await (const frame of repairFrames(source(), {})) out.push(frame)
+  assert.equal(out.length, 1)
+  assert.equal(out[0].choices[0].delta.content, raw)
 })
 
 test('Qoder 请求使用会话级 session_id，同一会话多轮一致', () => {

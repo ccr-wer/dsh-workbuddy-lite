@@ -159,6 +159,8 @@ test('adapter.listModels 不放锁定型号，名字用展示名', async () => {
 
   const resolved = await adapter.resolveModel('sub:a', 'claude-opus-5-5')
   assert.equal(resolved.name, 'Opus 5.5')
+  // 订阅通道按 provider 给真实窗口，不再一律 131072。
+  assert.equal(resolved.context.contextWindow, 200000)
 })
 
 test('目录外新型号排在可用列表最前，字段干净', async () => {

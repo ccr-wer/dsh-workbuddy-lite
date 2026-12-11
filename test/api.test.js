@@ -492,3 +492,20 @@ test('turn-cost：未知 / 无接口的 provider 如实说查不到，不编数�
     assert.equal(codex.data.reason, 'unavailable')
   }, { quotaTtlMs: 0 })
 })
+
+test('已接入的订阅即使本机没有 CLI 凭据，discover 也标记 imported 并改写说明', async () => {
+  await withServer(async ({ call }) => {
+    const imported = await call('/subscriptions/import', 'POST', {
+      provider: 'gemini',
+      credentials: { access_token: 'x', refresh_token: 'y' },
+    })
+    assert.equal(imported.status, 200)
+
+    const res = await call('/subscriptions/discover')
+    const gemini = res.data.candidates.find((c) => c.provider === 'gemini')
+    // 一键登录不写本机 CLI 凭据，discover 本身仍是 missing；靠 imported 纠正展示。
+    assert.equal(gemini.status, 'missing')
+    assert.equal(gemini.imported, true)
+    assert.match(gemini.note, /已通过一键登录接入/)
+  })
+})
