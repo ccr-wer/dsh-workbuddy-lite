@@ -436,10 +436,18 @@ test('Qoder 消息折叠：dsh block 数组、工具调用、system-only 都能�
     { role: 'assistant', content: [{ type: 'text', text: '在' }, { type: 'tool-call', id: 'c1', name: 'f', arguments: '{}' }] },
     { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '结果' }] },
   ])
-  assert.match(folded.prompt, /tool_result c1/)
   assert.doesNotMatch(folded.prompt, /\\"type\\"/)
   assert.ok(folded.history.some((m) => m.role === 'user' && m.contents[0].text.includes('你好')))
-  assert.ok(folded.history.some((m) => m.role === 'assistant' && m.contents[0].text.includes('[tool_call id=c1 name=f]')))
+  // 工具调用走原生形状，不再序列化成 `[tool_call ...]` 文本喂给模型
+  const assistant = folded.history.find((m) => m.role === 'assistant')
+  assert.equal(assistant.contents[0].text, '在')
+  assert.deepEqual(assistant.tool_calls, [{ id: 'c1', type: 'function', function: { name: 'f', arguments: '{}' } }])
+  const tool = folded.history.find((m) => m.role === 'tool')
+  assert.equal(tool.tool_call_id, 'c1')
+  assert.equal(tool.contents[0].text, '结果')
+  // 历史以工具结果收尾时，prompt 跟最新一条走，而不是停留在几轮前的用户输入
+  assert.equal(folded.prompt, '结果')
+  assert.ok(!JSON.stringify(folded.history).includes('[tool_call'))
 
   const onlySystem = buildQoderMessages([
     { role: 'system', content: [{ type: 'text', text: '总结上文' }] },
@@ -534,6 +542,37 @@ test('Qoder 带 tools 时 system 追加工具调用规范，避免模型模仿�
   // 没有 tools 时保持原样，不往 system 里塞无关内容。
   const plain = qoderAdapterMessages({ system: '你是助手', messages: [] })
   assert.equal(plain[0].content, '你是助手')
+})
+
+test('Qoder 原生工具历史：OpenAI tool_calls、并行调用、缺 id 都能保留', () => {
+  const folded = buildQoderMessages([
+    { role: 'user', content: '同时读 a 和 b' },
+    {
+      role: 'assistant',
+      content: '',
+      tool_calls: [
+        { id: 'c1', type: 'function', function: { name: 'read_image', arguments: '{"file_path":"a.png"}' } },
+        { id: 'c2', type: 'function', function: { name: 'read_image', arguments: { file_path: 'b.png' } } },
+      ],
+    },
+    { role: 'tool', tool_call_id: 'c1', content: 'a 的结果' },
+    { role: 'tool', tool_call_id: 'c2', content: 'b 的结果' },
+  ])
+  const assistant = folded.history.find((m) => m.role === 'assistant')
+  // 无正文的 assistant 也要保留：它承载着 tool_calls
+  assert.equal(assistant.contents[0].text, '')
+  assert.equal(assistant.tool_calls.length, 2)
+  // 对象形态的 arguments 统一成 JSON 字符串
+  assert.equal(assistant.tool_calls[1].function.arguments, '{"file_path":"b.png"}')
+  assert.deepEqual(folded.history.filter((m) => m.role === 'tool').map((m) => m.tool_call_id), ['c1', 'c2'])
+  assert.equal(folded.prompt, 'b 的结果')
+
+  // 缺 id 的调用要补一个，否则工具结果没法关联回去
+  const noId = buildQoderMessages([
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: [{ type: 'tool-call', name: 'f', arguments: '{}' }] },
+  ])
+  assert.match(noId.history[1].tool_calls[0].id, /^call_/)
 })
 
 test('repairFrames 把跨帧的文本工具调用还原成结构化 tool-call block', async () => {
