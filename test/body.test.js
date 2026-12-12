@@ -209,3 +209,56 @@ test('explainReject：11128 渠道校验给可操作提示；非 JSON 原文不�
   const plain = explainReject(502, 'Bad Gateway', undefined)
   assert.equal(plain, 'WorkBuddy 上游拒绝了请求（HTTP 502）：Bad Gateway')
 })
+
+/** 取出所有文本（字符串 content 与数组里的 text part 都算）。 */
+function allText(body) {
+  return body.messages.flatMap((m) => {
+    if (typeof m.content === 'string') return [m.content]
+    if (!Array.isArray(m.content)) return []
+    return m.content.filter((p) => p.type === 'text').map((p) => p.text)
+  })
+}
+
+test('历史图片只保留最近 N 张，更早的换成文字占位', async () => {
+  const resolveImage = async (block) => `data:image/png;base64,${block.attachment.data}`
+  const img = (data) => ({ type: 'image', attachment: { attachmentId: data, mediaType: 'image/png', data } })
+  const messages = []
+  for (const id of ['A', 'B', 'C', 'D', 'E']) {
+    messages.push({ role: 'user', content: [{ type: 'text', text: `看这张 ${id}` }, img(id)] })
+  }
+  const body = await buildBody({ messages }, { resolveImage, maxHistoryImages: 2 })
+
+  const urls = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+    .filter((p) => p.type === 'image_url')
+    .map((p) => p.image_url.url)
+  assert.equal(urls.length, 2, '只该带最近 2 张')
+  assert.deepEqual(urls, ['data:image/png;base64,D', 'data:image/png;base64,E'])
+
+  // 被丢掉的 3 张各自留下占位，且顺序不变
+  const notes = allText(body).filter((t) => t.includes('图片已省略'))
+  assert.equal(notes.length, 3)
+})
+
+test('历史图片上限可设 0：全部换成占位，不报错', async () => {
+  const messages = [{
+    role: 'user',
+    content: [{ type: 'text', text: '看这张' }, { type: 'image', attachment: { attachmentId: 'a', data: 'QUJD' } }],
+  }]
+  const body = await buildBody({ messages }, { resolveImage: async () => 'data:image/png;base64,QUJD', maxHistoryImages: 0 })
+  const flat = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+  assert.equal(flat.filter((p) => p.type === 'image_url').length, 0)
+  assert.ok(allText(body).some((t) => t.includes('图片已省略')))
+})
+
+test('工具结果里的图片也走同一个上限', async () => {
+  const messages = [
+    { role: 'user', content: [{ type: 'text', text: '先看旧的' }, { type: 'image', attachment: { attachmentId: 'old', data: 'OLD' } }] },
+    { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'read_image', arguments: '{}' }] },
+    { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '结果' }, { type: 'image', attachment: { attachmentId: 'new', data: 'NEW' } }] },
+  ]
+  const body = await buildBody({ messages }, { resolveImage: async (b) => `data:image/png;base64,${b.attachment.data}`, maxHistoryImages: 1 })
+  const urls = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+    .filter((p) => p.type === 'image_url')
+    .map((p) => p.image_url.url)
+  assert.deepEqual(urls, ['data:image/png;base64,NEW'], '只保留最近那张（工具结果里的）')
+})
