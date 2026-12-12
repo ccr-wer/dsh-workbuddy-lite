@@ -13,6 +13,7 @@ import { QODER, QODER_GLOBAL, buildQoderMessages, buildQoderMessagesWithImages, 
 import { detectUpstreamError, isQoderQuotaError, qoderUpstreamDetail } from '../lib/qoder-stream.js'
 import { qoderAdapterMessages, repairFrames } from '../lib/qoder-adapter.js'
 import { translateStream } from '../lib/adapter.js'
+import { IdeAdapter } from '../lib/ide-adapter.js'
 
 // 单测必须与本机真实桌面端登录态隔离：TRAE / Qoder 的凭据都在 %APPDATA% 下，
 // 读真实数据既慢（Qoder 要跑一次 DPAPI + PowerShell），又会让断言随机器状态变化。
@@ -892,4 +893,45 @@ test('adapter：强刷（设置页按钮）不重复通知宿主', async () => {
   await adapter.listModels('trae-cn', { force: true })
   await new Promise((r) => setTimeout(r, 5))
   assert.deepEqual(notified, [], '接口已经通知过宿主，adapter 不必重复')
+})
+
+test('TRAE 上游不回响应头：重试一次后报 UPSTREAM_UNREACHABLE，并说清不是模型在思考', async () => {
+  const originalEnv = process.env.WORKBUDDY_HEADERS_TIMEOUT_MS
+  process.env.WORKBUDDY_HEADERS_TIMEOUT_MS = '100'
+  let calls = 0
+  // 连上了但上游永远不回响应头：只有 abort 才会结束。
+  const fetchImpl = (_url, opts) => {
+    calls += 1
+    return new Promise((_resolve, reject) => {
+      const signal = opts?.signal
+      const fail = () => reject(signal?.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }))
+      if (signal?.aborted) fail()
+      else signal?.addEventListener('abort', fail, { once: true })
+    })
+  }
+  try {
+    const adapter = new IdeAdapter({
+      getCredential: () => ({ id: 'a1', uid: 'u1', token: 'tok' }),
+      fetchImpl,
+      logger: { warn() {} },
+    })
+    const startedAt = Date.now()
+    await assert.rejects(async () => {
+      for await (const _ of adapter.stream({
+        provider: 'trae-cn',
+        model: 'deepseek-v4.1-flash',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+      })) { /* 不应产出任何 chunk */ }
+    }, (error) => {
+      assert.equal(error.code, 'UPSTREAM_UNREACHABLE')
+      assert.match(error.message, /没等到响应头/)
+      assert.match(error.message, /不是模型在思考/)
+      return true
+    })
+    assert.equal(calls, 2)
+    assert.ok(Date.now() - startedAt < 3000)
+  } finally {
+    if (originalEnv === undefined) delete process.env.WORKBUDDY_HEADERS_TIMEOUT_MS
+    else process.env.WORKBUDDY_HEADERS_TIMEOUT_MS = originalEnv
+  }
 })
