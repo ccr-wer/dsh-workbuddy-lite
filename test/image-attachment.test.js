@@ -14,8 +14,6 @@ import assert from 'node:assert/strict'
 import {
   hasImageReader,
   imageToDataUrl,
-  latestUserImages,
-  criticalImages,
   toolImages,
   UNREADABLE_IMAGE_NOTE,
   TOOL_IMAGE_NOTE,
@@ -264,28 +262,6 @@ test('hasImageReader：有压缩版读取也算能读图', () => {
   assert.equal(hasImageReader({ readImageRequest() {} }), true)
 })
 
-test('latestUserImages 只取最后一条 user 消息里的图', () => {
-  const old1 = { type: 'image', attachment: { attachmentId: 'a' } }
-  const old2 = { type: 'image', attachment: { attachmentId: 'b' } }
-  const fresh = { type: 'image', attachment: { attachmentId: 'c' } }
-  const messages = [
-    { role: 'user', content: [old1] },
-    { role: 'assistant', content: [{ type: 'text', text: '好的' }] },
-    { role: 'user', content: [old2] },
-    { role: 'user', content: [{ type: 'text', text: '再看这张' }, fresh] },
-  ]
-  const set = latestUserImages(messages)
-  assert.equal(set.has(fresh), true)
-  assert.equal(set.has(old1), false)
-  assert.equal(set.has(old2), false)
-  assert.equal(set.size, 1)
-})
-
-test('latestUserImages：没有 user 消息时返回空集合', () => {
-  assert.equal(latestUserImages([]).size, 0)
-  assert.equal(latestUserImages([{ role: 'assistant', content: [{ type: 'text', text: 'x' }] }]).size, 0)
-})
-
 test('占位文案是强提示：不假装看过，新图提示重发', () => {
   assert.match(UNREADABLE_IMAGE_NOTE, /未能读取/)
   assert.match(UNREADABLE_IMAGE_NOTE, /不要假装看过/)
@@ -360,23 +336,7 @@ test('工具图占位文案：提示重新运行工具 / 请用户确认，不�
   assert.doesNotMatch(TOOL_IMAGE_NOTE, /重新附加/)
 })
 
-// —— 关键图识别：工具结果里的图必须走严格模式 ——
-
-test('criticalImages 含最后一条 user 消息里的图 + 所有工具结果图', () => {
-  const fresh = { type: 'image', attachment: { attachmentId: 'fresh' } }
-  const toolImg = { type: 'image', attachment: { attachmentId: 'tool' } }
-  const history = { type: 'image', attachment: { attachmentId: 'history' } }
-  const messages = [
-    { role: 'user', content: [history] },
-    { role: 'assistant', content: [{ type: 'text', text: '调用工具' }] },
-    { role: 'tool', toolCallId: 'c1', content: [{ type: 'image', attachment: { attachmentId: 'tool' } }] },
-    { role: 'user', content: [fresh] },
-  ]
-  const critical = criticalImages(messages)
-  assert.equal(critical.has(fresh), true)
-  assert.equal(critical.has(messages[2].content[0]), true, '工具结果图算关键图')
-  assert.equal(critical.has(history), false, '更早的历史图不算关键图')
-})
+// —— 工具图识别（仅用于日志区分来源，不再影响严格模式）——
 
 test('toolImages 只收 role=tool 里的图片块', () => {
   const img = { type: 'image', attachment: { attachmentId: 'x' } }
