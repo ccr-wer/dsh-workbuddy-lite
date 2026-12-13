@@ -951,7 +951,7 @@ test('TRAE 异步构造：解析器降级返回 null 时，槽位就地变文字
   const content = body.messages[0].content
   // 位置不变：第一块原本是 image_url 槽，现在应是 text 占位
   assert.equal(content[0].type, 'text')
-  assert.match(content[0].text, /读取失败/)
+  assert.match(content[0].text, /未能读取/)
   assert.equal(content[0].image_url, undefined)
   // 用户原话仍在
   assert.equal(content[1].text, '看图说话')
@@ -977,7 +977,7 @@ test('Qoder 异步构造：解析器降级返回 null 时，槽位就地变文�
   )
   const user = req.messages.find((m) => m.role === 'user')
   assert.equal(user.contents[0].type, 'text')
-  assert.match(user.contents[0].text, /读取失败/)
+  assert.match(user.contents[0].text, /未能读取/)
   assert.ok(!JSON.stringify(req).includes('"url":""'))
   assert.ok(!JSON.stringify(req).includes('"url":null'))
 })

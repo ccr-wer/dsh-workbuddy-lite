@@ -137,9 +137,9 @@ test('ref 缺失 → 历史图降级 null', async () => {
   assert.equal(url, null)
 })
 
-/* ── 规则 2：本轮新发的图必须报错 ───────────────────────────────── */
+/* ── 规则 2：本轮新发的图也降级，不再抛错让整轮崩 ────────────────── */
 
-test('本轮新图引用无效 → 抛 IMAGE_UNAVAILABLE，提示重新附加', async () => {
+test('本轮新图引用无效 → 返回 null 降级并回调 onSkip（不再抛错）', async () => {
   const store = {
     async readImageRequest() {
       const e = new Error('bad ref')
@@ -147,34 +147,34 @@ test('本轮新图引用无效 → 抛 IMAGE_UNAVAILABLE，提示重新附加', 
       throw e
     },
   }
-  await assert.rejects(
-    () => imageToDataUrl(store, { type: 'image', attachment: ref }, strict),
-    (e) => e instanceof FakeLlmError && e.code === 'IMAGE_UNAVAILABLE' && e.message.includes('重新附加'),
-  )
+  const skipped = []
+  const url = await imageToDataUrl(store, { type: 'image', attachment: ref }, {
+    ...strict, onSkip: (b, r) => skipped.push(r),
+  })
+  assert.equal(url, null)
+  assert.deepEqual(skipped, ['INVALID_ATTACHMENT_REF'])
 })
 
-test('本轮新图离载 → IMAGE_OFFLOAD_REQUIRED', async () => {
+test('本轮新图离载 → 返回 null（主动离载，不抛错）', async () => {
   const store = { async readImage() { return { ref, data: PNG } } }
-  await assert.rejects(
-    () => imageToDataUrl(store, { type: 'image', attachment: ref, offloaded: true }, strict),
-    (e) => e instanceof FakeLlmError && e.code === 'IMAGE_OFFLOAD_REQUIRED',
-  )
+  const skipped = []
+  const url = await imageToDataUrl(store, { type: 'image', attachment: ref, offloaded: true }, {
+    ...strict, onSkip: (b, r) => skipped.push(r),
+  })
+  assert.equal(url, null)
+  assert.deepEqual(skipped, ['offloaded'])
 })
 
-test('本轮新图空字节 → IMAGE_UNAVAILABLE', async () => {
+test('本轮新图空字节 → 返回 null 降级（不再抛错）', async () => {
   const store = { async readImage() { return { ref, data: new Uint8Array() } } }
-  await assert.rejects(
-    () => imageToDataUrl(store, { type: 'image', attachment: ref }, strict),
-    (e) => e instanceof FakeLlmError && e.code === 'IMAGE_UNAVAILABLE',
-  )
+  const url = await imageToDataUrl(store, { type: 'image', attachment: ref }, strict)
+  assert.equal(url, null)
 })
 
-test('没有附件服务且磁盘也读不到 → 严格模式抛 IMAGE_UNAVAILABLE', async () => {
+test('没有附件服务且磁盘也读不到 → 返回 null 降级', async () => {
   // ref 的 hash 非 64 位，磁盘兜底会拒绝，模拟彻底读不到
-  await assert.rejects(
-    () => imageToDataUrl(undefined, { type: 'image', attachment: ref }, strict),
-    (e) => e instanceof FakeLlmError && e.code === 'IMAGE_UNAVAILABLE',
-  )
+  const url = await imageToDataUrl(undefined, { type: 'image', attachment: ref }, strict)
+  assert.equal(url, null)
 })
 
 test('没有附件服务，但磁盘上有图 → 走磁盘兜底读到（不再直接失败）', async () => {
@@ -286,9 +286,10 @@ test('latestUserImages：没有 user 消息时返回空集合', () => {
   assert.equal(latestUserImages([{ role: 'assistant', content: [{ type: 'text', text: 'x' }] }]).size, 0)
 })
 
-test('占位文案说明「读取失败」而不是「已省略」，模型才能区分', () => {
-  assert.match(UNREADABLE_IMAGE_NOTE, /读取失败/)
-  assert.match(UNREADABLE_IMAGE_NOTE, /重新附加/)
+test('占位文案是强提示：不假装看过，新图提示重发', () => {
+  assert.match(UNREADABLE_IMAGE_NOTE, /未能读取/)
+  assert.match(UNREADABLE_IMAGE_NOTE, /不要假装看过/)
+  assert.match(UNREADABLE_IMAGE_NOTE, /重新发一次/)
   assert.doesNotMatch(UNREADABLE_IMAGE_NOTE, /已省略/)
 })
 
@@ -346,14 +347,12 @@ test('工具图（INVALID_ATTACHMENT_REF）走 optional：读不到返回 null�
   assert.deepEqual(skipped, ['INVALID_ATTACHMENT_REF'])
 })
 
-test('strict 只给本轮新图：读不到报错并提示重新附加', async () => {
+test('本轮新图读不到也降级返回 null，不再抛错（对话继续）', async () => {
   const store = { async readImage() { return { ref, data: new Uint8Array() } } }
-  await assert.rejects(
-    () => imageToDataUrl(store, { type: 'image', attachment: { attachmentId: 'sha256:gone' } }, {
-      LlmError: FakeLlmError, optional: false, source: 'user',
-    }),
-    (e) => /重新附加/.test(e.message),
-  )
+  const url = await imageToDataUrl(store, { type: 'image', attachment: { attachmentId: 'sha256:gone' } }, {
+    LlmError: FakeLlmError, optional: false, source: 'user',
+  })
+  assert.equal(url, null)
 })
 
 test('工具图占位文案：提示重新运行工具 / 请用户确认，不是让用户重新附加', async () => {
