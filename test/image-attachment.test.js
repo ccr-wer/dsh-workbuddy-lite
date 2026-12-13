@@ -6,7 +6,8 @@
  *   2. 本轮新发的图读不到 → 抛错，让人重新附加（悄悄丢掉更糟）
  *   3. 绝不静默发空 data URL
  *
- * 另外锁读取顺序：优先 readImageRequest 压缩版，投影不可用时退回原图。
+ * 另外锁读取顺序：先看 block 内联字节（工具生成的图），再走附件服务；
+ * 优先 readImageRequest 压缩版，投影不可用时退回原图。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -14,6 +15,8 @@ import {
   hasImageReader,
   imageToDataUrl,
   latestUserImages,
+  criticalImages,
+  toolImages,
   UNREADABLE_IMAGE_NOTE,
 } from '../lib/image-attachment.js'
 
@@ -228,4 +231,92 @@ test('占位文案说明「读取失败」而不是「已省略」，模型才�
   assert.match(UNREADABLE_IMAGE_NOTE, /读取失败/)
   assert.match(UNREADABLE_IMAGE_NOTE, /重新附加/)
   assert.doesNotMatch(UNREADABLE_IMAGE_NOTE, /已省略/)
+})
+
+// —— 工具生成的图：字节内联在 block 上，附件服务里没有它 ——
+
+test('工具图内联 Uint8Array 字节：不碰附件服务直接出 data URL', async () => {
+  let touched = false
+  const store = {
+    readImage() { touched = true; throw new Error('不该读附件服务') },
+    readImageRequest() { touched = true; throw new Error('不该读附件服务') },
+  }
+  const block = { type: 'image', attachment: { data: PNG, mediaType: 'image/png' } }
+  const url = await imageToDataUrl(store, block, { LlmError: FakeLlmError })
+  assert.equal(url, 'data:image/png;base64,iVBORw==')
+  assert.equal(touched, false, '内联字节优先，不该去附件服务')
+})
+
+test('工具图内联在 block 顶层（无 attachment 包装）也能读', async () => {
+  const url = await imageToDataUrl(undefined, { type: 'image', data: JPEG, mediaType: 'image/jpeg' }, {
+    LlmError: FakeLlmError,
+  })
+  assert.equal(url, 'data:image/jpeg;base64,/9j/4A==')
+})
+
+test('工具图内联完整 data URL：原样透传，不二次 base64', async () => {
+  const inline = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4'
+  const url = await imageToDataUrl(undefined, { type: 'image', data: inline }, { LlmError: FakeLlmError })
+  assert.equal(url, inline)
+})
+
+test('工具图内联裸 base64 字符串：补齐成 data URL', async () => {
+  const url = await imageToDataUrl(undefined, {
+    type: 'image', attachment: { data: 'iVBORw0KGgoAAAANSUhEUg', mediaType: 'image/png' },
+  }, { LlmError: FakeLlmError })
+  assert.equal(url, 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg')
+})
+
+test('没有内联字节才回退附件服务（历史图行为不变）', async () => {
+  const store = { async readImage() { return { ref, data: PNG } } }
+  const url = await imageToDataUrl(store, { type: 'image', attachment: ref }, { LlmError: FakeLlmError })
+  assert.equal(url, 'data:image/png;base64,iVBORw==')
+})
+
+test('工具图读不到且严格：错误文案提示「重新运行工具」，不是让用户重新附加', async () => {
+  const store = { async readImage() { return { ref, data: new Uint8Array() } } }
+  await assert.rejects(
+    () => imageToDataUrl(store, { type: 'image', attachment: { attachmentId: 'sha256:gone' } }, {
+      LlmError: FakeLlmError, optional: false, source: 'tool',
+    }),
+    (e) => e instanceof FakeLlmError && /重新运行该工具/.test(e.message) && !/重新附加/.test(e.message),
+  )
+})
+
+test('本轮新图（user 来源）读不到：仍提示重新附加', async () => {
+  const store = { async readImage() { return { ref, data: new Uint8Array() } } }
+  await assert.rejects(
+    () => imageToDataUrl(store, { type: 'image', attachment: { attachmentId: 'sha256:gone' } }, {
+      LlmError: FakeLlmError, optional: false, source: 'user',
+    }),
+    (e) => /重新附加/.test(e.message),
+  )
+})
+
+// —— 关键图识别：工具结果里的图必须走严格模式 ——
+
+test('criticalImages 含最后一条 user 消息里的图 + 所有工具结果图', () => {
+  const fresh = { type: 'image', attachment: { attachmentId: 'fresh' } }
+  const toolImg = { type: 'image', attachment: { attachmentId: 'tool' } }
+  const history = { type: 'image', attachment: { attachmentId: 'history' } }
+  const messages = [
+    { role: 'user', content: [history] },
+    { role: 'assistant', content: [{ type: 'text', text: '调用工具' }] },
+    { role: 'tool', toolCallId: 'c1', content: [{ type: 'image', attachment: { attachmentId: 'tool' } }] },
+    { role: 'user', content: [fresh] },
+  ]
+  const critical = criticalImages(messages)
+  assert.equal(critical.has(fresh), true)
+  assert.equal(critical.has(messages[2].content[0]), true, '工具结果图算关键图')
+  assert.equal(critical.has(history), false, '更早的历史图不算关键图')
+})
+
+test('toolImages 只收 role=tool 里的图片块', () => {
+  const img = { type: 'image', attachment: { attachmentId: 'x' } }
+  const set = toolImages([
+    { role: 'user', content: [img] },
+    { role: 'tool', content: [{ type: 'text', text: 'ok' }, img] },
+  ])
+  assert.equal(set.size, 1)
+  assert.equal(set.has(img), true)
 })
