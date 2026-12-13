@@ -81,21 +81,30 @@ test('老服务只有 readImage → 直接读原图', async () => {
 
 /* ── 规则 1：历史图读不到就跳过 ─────────────────────────────────── */
 
-test('历史图引用无效（INVALID_ATTACHMENT_REF）→ 返回 null 并回调 onSkip，不抛错', async () => {
+test('历史图引用无效（INVALID_ATTACHMENT_REF）→ 试过所有回退后返回 null 并回调 onSkip，不抛错', async () => {
+  const tried = []
   const store = {
     async readImageRequest() {
+      tried.push('project')
       const e = new Error('bad ref')
       e.code = 'INVALID_ATTACHMENT_REF'
       throw e
     },
-    readImage() { throw new Error('不该再试原图') },
+    async readImage() {
+      tried.push('original')
+      const e = new Error('bad ref')
+      e.code = 'INVALID_ATTACHMENT_REF'
+      throw e
+    },
   }
   const skipped = []
+  // ref 的 hash 不是合法 64 位，磁盘兜底会跳过 —— 模拟"图确实彻底读不到"
   const url = await imageToDataUrl(store, { type: 'image', attachment: ref }, {
     LlmError: FakeLlmError,
     onSkip: (block, reason) => skipped.push({ block, reason }),
   })
   assert.equal(url, null)
+  assert.deepEqual(tried, ['project', 'original'], '投影失败后仍要试原图，不再提前放弃')
   assert.equal(skipped.length, 1)
   assert.equal(skipped[0].reason, 'INVALID_ATTACHMENT_REF')
 })
@@ -329,4 +338,68 @@ test('toolImages 只收 role=tool 里的图片块', () => {
   ])
   assert.equal(set.size, 1)
   assert.equal(set.has(img), true)
+})
+
+// —— 读取回退链：投影失败 → 原图 → 本地磁盘直读 ——
+
+test('readImageRequest 抛 INVALID_ATTACHMENT_REF 时，继续回退原图而不是直接放弃', async () => {
+  const store = {
+    async readImageRequest() { const e = new Error('bad ref'); e.code = 'INVALID_ATTACHMENT_REF'; throw e },
+    async readImage() { return { data: PNG, ref: { mediaType: 'image/png' } } },
+  }
+  const url = await imageToDataUrl(store, { type: 'image', attachment: ref }, { LlmError: FakeLlmError })
+  assert.equal(url, `data:image/png;base64,${Buffer.from(PNG).toString('base64')}`)
+})
+
+test('宿主 API 全部抛 INVALID_ATTACHMENT_REF 时，按 sha256 从本地磁盘兜底读到字节', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const hash = 'a'.repeat(64)
+  const prev = process.env.DSH_HOME
+  const home = await mkdtemp(join(tmpdir(), 'dsh-attach-'))
+  process.env.DSH_HOME = home
+  try {
+    const dir = join(home, 'attachments', 'v1', 'objects', hash.slice(0, 2))
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, hash), PNG)
+
+    const store = {
+      async readImageRequest() { const e = new Error('bad'); e.code = 'INVALID_ATTACHMENT_REF'; throw e },
+      async readImage() { const e = new Error('bad'); e.code = 'INVALID_ATTACHMENT_REF'; throw e },
+    }
+    const url = await imageToDataUrl(store, {
+      type: 'image',
+      attachment: { attachmentId: `sha256:${hash}`, mediaType: 'image/png' },
+    }, { LlmError: FakeLlmError })
+    assert.equal(url, `data:image/png;base64,${Buffer.from(PNG).toString('base64')}`)
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prev
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('磁盘兜底拒绝非 64 位 hash，杜绝路径穿越', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const prev = process.env.DSH_HOME
+  const home = await mkdtemp(join(tmpdir(), 'dsh-attach-'))
+  process.env.DSH_HOME = home
+  try {
+    const store = {
+      async readImageRequest() { throw new Error('bad') },
+      async readImage() { throw new Error('bad') },
+    }
+    // '../../etc/passwd' 这种形态必须被拒，返回占位（optional）而不是读到文件
+    const url = await imageToDataUrl(store, {
+      type: 'image', attachment: { attachmentId: 'sha256:../../etc/passwd', mediaType: 'image/png' },
+    }, { LlmError: FakeLlmError, optional: true })
+    assert.equal(url, null)
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prev
+    await rm(home, { recursive: true, force: true })
+  }
 })
