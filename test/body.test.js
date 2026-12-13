@@ -306,3 +306,60 @@ test('工具结果里的图读不出来 → 也换占位，不整轮失败', asy
   // 工具消息本身仍然完整
   assert.ok(body.messages.some((m) => m.role === 'tool' && m.tool_call_id === 'c1'))
 })
+
+test('并行工具的多个结果必须连续，中间不许插图片 user 消息（上游 11148）', async () => {
+  const image = { type: 'image', attachment: { attachmentId: 'sha256:shot', mediaType: 'image/png' } }
+  const messages = [
+    { role: 'assistant', content: [{ type: 'tool-call', id: 'A', name: 'read_image', arguments: '{}' }, { type: 'tool-call', id: 'B', name: 'read_image', arguments: '{}' }] },
+    { role: 'tool', toolCallId: 'A', content: [{ type: 'text', text: '结果 A' }, image] },
+    { role: 'tool', toolCallId: 'B', content: [{ type: 'text', text: '结果 B' }, image] },
+    { role: 'user', content: [{ type: 'text', text: '看清了吗' }] },
+  ]
+  const body = await buildBody({ messages }, { resolveImage: async () => 'data:image/png;base64,QUJD' })
+  const roles = body.messages.map((m) => `${m.role}${m.tool_call_id ? ':' + m.tool_call_id : ''}`)
+  // 两条 tool 必须紧挨着；图片消息只能出现在它们之后
+  const ia = roles.findIndex((r) => r === 'tool:A')
+  const ib = roles.findIndex((r) => r === 'tool:B')
+  assert.equal(ib, ia + 1, `工具结果被别的消息隔开了：${roles.join(' → ')}`)
+  assert.ok(body.messages.slice(0, ib + 1).every((m) => m.role !== 'user'), '结果之前不该有 user')
+  // 攒着的图片在两条结果之后才出现，且合并成一条
+  const imgAfter = body.messages.slice(ib + 1).filter((m) => m.role === 'user'
+    && Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url'))
+  assert.equal(imgAfter.length, 1, '两张工具图片应合并成一条 user 消息')
+  assert.equal(imgAfter[0].content.filter((p) => p.type === 'image_url').length, 2)
+})
+
+test('读取失败的图片也不许插在并行工具结果中间', async () => {
+  const image = { type: 'image', attachment: { attachmentId: 'sha256:bad', mediaType: 'image/png' } }
+  const messages = [
+    { role: 'assistant', content: [{ type: 'tool-call', id: 'A', name: 'read_image', arguments: '{}' }, { type: 'tool-call', id: 'B', name: 'read_image', arguments: '{}' }] },
+    { role: 'tool', toolCallId: 'A', content: [{ type: 'text', text: '结果 A' }, image] },
+    { role: 'tool', toolCallId: 'B', content: [{ type: 'text', text: '结果 B' }, image] },
+  ]
+  const body = await buildBody({ messages }, { resolveImage: async () => null })
+  const roles = body.messages.map((m) => m.role + (m.tool_call_id ? ':' + m.tool_call_id : ''))
+  const ia = roles.indexOf('tool:A')
+  const ib = roles.indexOf('tool:B')
+  assert.equal(ib, ia + 1, `工具结果被占位消息隔开了：${roles.join(' → ')}`)
+  // 占位消息在末尾，没插进结果之间
+  const tail = body.messages[body.messages.length - 1]
+  assert.equal(tail.role, 'user')
+  // 两张图各留一个占位，但都在同一条消息里（不在结果之间）
+  const notes = allText(body).filter((t) => t.includes('读取失败'))
+  assert.equal(notes.length, 2)
+  assert.equal(tail.content.filter((p) => p.type === 'text' && p.text.includes('读取失败')).length, 2)
+})
+
+test('单个工具结果带图：图片仍在该结果之后、下一条消息之前', async () => {
+  const image = { type: 'image', attachment: { attachmentId: 'sha256:one', mediaType: 'image/png' } }
+  const messages = [
+    { role: 'assistant', content: [{ type: 'tool-call', id: 'A', name: 'read_image', arguments: '{}' }] },
+    { role: 'tool', toolCallId: 'A', content: [{ type: 'text', text: '结果 A' }, image] },
+    { role: 'user', content: [{ type: 'text', text: '然后呢' }] },
+  ]
+  const body = await buildBody({ messages }, { resolveImage: async () => 'data:image/png;base64,QUJD' })
+  const roles = body.messages.map((m) => m.role)
+  const iTool = roles.indexOf('tool')
+  assert.equal(roles[iTool + 1], 'user', '图片消息应紧跟单个工具结果')
+  assert.ok(body.messages[iTool + 1].content.some((p) => p.type === 'image_url'))
+})
