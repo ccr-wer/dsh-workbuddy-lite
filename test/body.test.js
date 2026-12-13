@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildBody, explainReject, mergeHeaders, sanitizeBrand, UNREADABLE_IMAGE_NOTE } from '../lib/adapter.js'
+import { buildBody, explainReject, mergeHeaders, sanitizeBrand, UNREADABLE_IMAGE_NOTE, TOOL_IMAGE_NOTE } from '../lib/adapter.js'
 
 test('sanitizeBrand 把 DeepSeek Harness 换掉，别的字一字不动', async () => {
   assert.equal(sanitizeBrand('You are an AI agent powered by DeepSeek Harness.'), 'You are an AI agent powered by WorkBuddy.')
@@ -302,7 +302,7 @@ test('工具结果里的图读不出来 → 也换占位，不整轮失败', asy
   const body = await buildBody({ messages }, { resolveImage: async () => null })
   const flat = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []))
   assert.equal(flat.filter((p) => p.type === 'image_url').length, 0)
-  assert.ok(allText(body).includes(UNREADABLE_IMAGE_NOTE))
+  assert.ok(allText(body).includes(TOOL_IMAGE_NOTE), '工具图用专门占位，不提示用户重新附加')
   // 工具消息本身仍然完整
   assert.ok(body.messages.some((m) => m.role === 'tool' && m.tool_call_id === 'c1'))
 })

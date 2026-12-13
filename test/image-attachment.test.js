@@ -18,6 +18,7 @@ import {
   criticalImages,
   toolImages,
   UNREADABLE_IMAGE_NOTE,
+  TOOL_IMAGE_NOTE,
 } from '../lib/image-attachment.js'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
@@ -273,17 +274,21 @@ test('没有内联字节才回退附件服务（历史图行为不变）', async
   assert.equal(url, 'data:image/png;base64,iVBORw==')
 })
 
-test('工具图读不到且严格：错误文案提示「重新运行工具」，不是让用户重新附加', async () => {
-  const store = { async readImage() { return { ref, data: new Uint8Array() } } }
-  await assert.rejects(
-    () => imageToDataUrl(store, { type: 'image', attachment: { attachmentId: 'sha256:gone' } }, {
-      LlmError: FakeLlmError, optional: false, source: 'tool',
-    }),
-    (e) => e instanceof FakeLlmError && /重新运行该工具/.test(e.message) && !/重新附加/.test(e.message),
-  )
+test('工具图（INVALID_ATTACHMENT_REF）走 optional：读不到返回 null，整轮不崩', async () => {
+  const store = {
+    readImage() { const e = new Error('invalid ref'); e.code = 'INVALID_ATTACHMENT_REF'; throw e },
+    readImageRequest() { const e = new Error('invalid ref'); e.code = 'INVALID_ATTACHMENT_REF'; throw e },
+  }
+  const skipped = []
+  const url = await imageToDataUrl(store, { type: 'image', attachment: { attachmentId: 'sha256:gone' } }, {
+    LlmError: FakeLlmError, optional: true, source: 'tool',
+    onSkip: (b, reason) => skipped.push(reason),
+  })
+  assert.equal(url, null)
+  assert.deepEqual(skipped, ['INVALID_ATTACHMENT_REF'])
 })
 
-test('本轮新图（user 来源）读不到：仍提示重新附加', async () => {
+test('strict 只给本轮新图：读不到报错并提示重新附加', async () => {
   const store = { async readImage() { return { ref, data: new Uint8Array() } } }
   await assert.rejects(
     () => imageToDataUrl(store, { type: 'image', attachment: { attachmentId: 'sha256:gone' } }, {
@@ -291,6 +296,11 @@ test('本轮新图（user 来源）读不到：仍提示重新附加', async () 
     }),
     (e) => /重新附加/.test(e.message),
   )
+})
+
+test('工具图占位文案：提示重新运行工具 / 请用户确认，不是让用户重新附加', async () => {
+  assert.match(TOOL_IMAGE_NOTE, /重新运行工具|请用户确认/)
+  assert.doesNotMatch(TOOL_IMAGE_NOTE, /重新附加/)
 })
 
 // —— 关键图识别：工具结果里的图必须走严格模式 ——
