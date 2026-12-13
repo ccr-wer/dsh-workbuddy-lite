@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildBody, explainReject, mergeHeaders, sanitizeBrand } from '../lib/adapter.js'
+import { buildBody, explainReject, mergeHeaders, sanitizeBrand, UNREADABLE_IMAGE_NOTE } from '../lib/adapter.js'
 
 test('sanitizeBrand 把 DeepSeek Harness 换掉，别的字一字不动', async () => {
   assert.equal(sanitizeBrand('You are an AI agent powered by DeepSeek Harness.'), 'You are an AI agent powered by WorkBuddy.')
@@ -261,4 +261,48 @@ test('工具结果里的图片也走同一个上限', async () => {
     .filter((p) => p.type === 'image_url')
     .map((p) => p.image_url.url)
   assert.deepEqual(urls, ['data:image/png;base64,NEW'], '只保留最近那张（工具结果里的）')
+})
+
+test('图片读不出来（resolveImage 返回 null）→ 换成文字占位，整轮不失败', async () => {
+  const messages = [{
+    role: 'user',
+    content: [{ type: 'text', text: '看这张' }, { type: 'image', attachment: { attachmentId: 'sha256:bad', mediaType: 'image/png' } }],
+  }]
+  const body = await buildBody({ messages }, { resolveImage: async () => null })
+  const flat = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+  assert.equal(flat.filter((p) => p.type === 'image_url').length, 0, '不该发空 data URL')
+  assert.ok(allText(body).includes(UNREADABLE_IMAGE_NOTE), '要留下可读的占位说明')
+  // 用户原话必须还在
+  assert.ok(allText(body).some((t) => t.includes('看这张')))
+})
+
+test('只有部分图读不出来时，能读的照发，读不到的换占位', async () => {
+  const messages = [{
+    role: 'user',
+    content: [
+      { type: 'image', attachment: { attachmentId: 'sha256:ok', mediaType: 'image/png' } },
+      { type: 'image', attachment: { attachmentId: 'sha256:bad', mediaType: 'image/png' } },
+      { type: 'text', text: '两张图对比一下' },
+    ],
+  }]
+  const resolveImage = async (block) => (block.attachment.attachmentId === 'sha256:ok' ? 'data:image/png;base64,QUJD' : null)
+  const body = await buildBody({ messages }, { resolveImage })
+  const flat = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+  const urls = flat.filter((p) => p.type === 'image_url').map((p) => p.image_url.url)
+  assert.deepEqual(urls, ['data:image/png;base64,QUJD'])
+  assert.ok(allText(body).includes(UNREADABLE_IMAGE_NOTE))
+})
+
+test('工具结果里的图读不出来 → 也换占位，不整轮失败', async () => {
+  const messages = [
+    { role: 'user', content: [{ type: 'text', text: '读图' }] },
+    { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'read_image', arguments: '{}' }] },
+    { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '结果' }, { type: 'image', attachment: { attachmentId: 'sha256:bad' } }] },
+  ]
+  const body = await buildBody({ messages }, { resolveImage: async () => null })
+  const flat = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+  assert.equal(flat.filter((p) => p.type === 'image_url').length, 0)
+  assert.ok(allText(body).includes(UNREADABLE_IMAGE_NOTE))
+  // 工具消息本身仍然完整
+  assert.ok(body.messages.some((m) => m.role === 'tool' && m.tool_call_id === 'c1'))
 })

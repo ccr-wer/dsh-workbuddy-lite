@@ -935,3 +935,49 @@ test('TRAE 上游不回响应头：重试一次后报 UPSTREAM_UNREACHABLE，并
     else process.env.WORKBUDDY_HEADERS_TIMEOUT_MS = originalEnv
   }
 })
+
+test('TRAE 异步构造：解析器降级返回 null 时，槽位就地变文字占位（不整轮失败）', async () => {
+  const options = {
+    model: 'm',
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'image', attachment: { attachmentId: 'sha256:bad', mediaType: 'image/png' } },
+        { type: 'text', text: '看图说话' },
+      ],
+    }],
+  }
+  const body = await prepareTraeBodyWithImages(options, async () => null)
+  const content = body.messages[0].content
+  // 位置不变：第一块原本是 image_url 槽，现在应是 text 占位
+  assert.equal(content[0].type, 'text')
+  assert.match(content[0].text, /读取失败/)
+  assert.equal(content[0].image_url, undefined)
+  // 用户原话仍在
+  assert.equal(content[1].text, '看图说话')
+  // 上游不该看到空 url
+  assert.ok(!JSON.stringify(body).includes('"url":""'))
+  assert.ok(!JSON.stringify(body).includes('"url":null'))
+})
+
+test('Qoder 异步构造：解析器降级返回 null 时，槽位就地变文字占位', async () => {
+  const messages = [{
+    role: 'user',
+    content: [
+      { type: 'image', attachment: { attachmentId: 'sha256:bad', mediaType: 'image/png' } },
+      { type: 'text', text: '看图说话' },
+    ],
+  }]
+  const req = await toQoderRequestWithImages(
+    { messages },
+    'dfmodel',
+    'personal_standard',
+    async () => null,
+    {},
+  )
+  const user = req.messages.find((m) => m.role === 'user')
+  assert.equal(user.contents[0].type, 'text')
+  assert.match(user.contents[0].text, /读取失败/)
+  assert.ok(!JSON.stringify(req).includes('"url":""'))
+  assert.ok(!JSON.stringify(req).includes('"url":null'))
+})
