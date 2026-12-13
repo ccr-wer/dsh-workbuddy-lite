@@ -169,11 +169,60 @@ test('本轮新图空字节 → IMAGE_UNAVAILABLE', async () => {
   )
 })
 
-test('没有附件服务 → 严格模式报错并提示更新 DSH', async () => {
+test('没有附件服务且磁盘也读不到 → 严格模式抛 IMAGE_UNAVAILABLE', async () => {
+  // ref 的 hash 非 64 位，磁盘兜底会拒绝，模拟彻底读不到
   await assert.rejects(
     () => imageToDataUrl(undefined, { type: 'image', attachment: ref }, strict),
-    (e) => e instanceof FakeLlmError && e.code === 'IMAGE_UNAVAILABLE' && e.message.includes('DSH'),
+    (e) => e instanceof FakeLlmError && e.code === 'IMAGE_UNAVAILABLE',
   )
+})
+
+test('没有附件服务，但磁盘上有图 → 走磁盘兜底读到（不再直接失败）', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const hash = 'b'.repeat(64)
+  const prev = process.env.DSH_HOME
+  const home = await mkdtemp(join(tmpdir(), 'dsh-nostore-'))
+  process.env.DSH_HOME = home
+  try {
+    const dir = join(home, 'attachments', 'v1', 'objects', hash.slice(0, 2))
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, hash), PNG)
+    // store = undefined：纯 CLI / 服务名变更，也要能从磁盘读出来
+    const url = await imageToDataUrl(undefined, {
+      type: 'image', attachment: { attachmentId: `sha256:${hash}`, mediaType: 'image/png' },
+    }, { LlmError: FakeLlmError })
+    assert.equal(url, `data:image/png;base64,${Buffer.from(PNG).toString('base64')}`)
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prev
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('磁盘兜底也能命中 cache/request-images 压缩版目录', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const hash = 'c'.repeat(64)
+  const prev = process.env.DSH_HOME
+  const home = await mkdtemp(join(tmpdir(), 'dsh-cache-'))
+  process.env.DSH_HOME = home
+  try {
+    // 只放在 cache/request-images，objects 没有 —— 验证第二个候选位置
+    const dir = join(home, 'cache', 'attachments', 'request-images', hash.slice(0, 2))
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, hash), PNG)
+    const url = await imageToDataUrl(undefined, {
+      type: 'image', attachment: { attachmentId: `sha256:${hash}`, mediaType: 'image/png' },
+    }, { LlmError: FakeLlmError })
+    assert.equal(url, `data:image/png;base64,${Buffer.from(PNG).toString('base64')}`)
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prev
+    await rm(home, { recursive: true, force: true })
+  }
 })
 
 /* ── 读取顺序与兜底细节 ────────────────────────────────────────── */
