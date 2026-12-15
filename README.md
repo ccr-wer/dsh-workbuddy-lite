@@ -63,6 +63,13 @@
 - 目录里支持视觉的模型（国内 24 个 / 国际 30 个）可直接拖图对话
 - 订阅账号（Codex / Claude）同样支持图片
 
+**界面增强**
+- **输入栏左侧「供应商 + 剩余额度」胶囊**：直接显示当前通道与剩余额度（WorkBuddy 积分 / TRAE / Qoder / 订阅百分比），60 秒轮询 + 窗口聚焦刷新；查不到余额时只显示通道名，不编数字
+- **模型选择器「思考强度」**：自动读取上游模型目录的思考档位并映射成 dsh 的推理等级（中文名 低 / 中 / 高 / 超高 / 极致），选中档位后自动带进请求：
+  - WorkBuddy：`reasoning` 元数据（多档模型如 `low/high/max`；单档模型不暴露空菜单）
+  - Qoder：`thinking_config.enabled.efforts`（含 `is_reasoning:false` 但带档位的模型）
+  - TRAE：`reasoning_effort_config.support_thinking`（目前 MiniMax-M4 / M4-Highspeed / M3.1-Flash 三档，请求透传 `reasoning_effort`）
+
 **错误提示**
 - 额度、上下文、网络三类失败分开讲：`HTTP 429` 是额度窗口用完，`HTTP 400 + context length` 是上下文超限，`fetch failed` 一律是传输层没连上（代理 / DNS / 超时），不会混成一句看不懂的报错
 - 传输层抖动（连接重置、各类超时、socket 断开）自动重试一次，重试发生在还没有产出任何 token 之前，不会重复输出
