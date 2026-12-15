@@ -86,6 +86,66 @@ test('TRAE 请求体：dsh block / system / 扁平工具都归一，parameters �
   assert.throws(() => prepareTraeBody({ model: 'glm-5.4', messages: [] }), /请求内容为空/)
 })
 
+test('TRAE 思考强度：解析 reasoning_effort_config，请求体透传 reasoning_effort', async () => {
+  const models = parseTraeModels({
+    config_info_list: [
+      {
+        config_source: 1, config_name: 'minimax-m4', display_config: { display_name: 'MiniMax-M4' },
+        reasoning_effort_config: { default_level: 'extra_high', options: ['light', 'high', 'extra_high'], support_thinking: true },
+      },
+      {
+        config_source: 1, config_name: 'glm-5.4', display_config: { display_name: 'GLM 5.4' },
+        reasoning_effort_config: { support_thinking: false },
+      },
+    ],
+  })
+  const byId = (id) => models.find((m) => m.id === id)
+  assert.deepEqual(byId('minimax-m4').reasoning, {
+    efforts: ['light', 'high', 'extra_high'],
+    defaultEffort: 'extra_high',
+  })
+  assert.equal(byId('glm-5.4').reasoning, undefined)
+
+  const messages = [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }]
+  const withEffort = prepareTraeBody({ model: 'minimax-m4', messages, reasoningEffort: 'light' })
+  assert.equal(withEffort.reasoning_effort, 'light')
+  const plain = prepareTraeBody({ model: 'minimax-m4', messages })
+  assert.equal('reasoning_effort' in plain, false)
+
+  const adapter = new IdeAdapter({
+    getCredential: () => ({ id: 'a1', uid: 'u1', token: 'tok' }),
+    fetchImpl: async () => ({
+      ok: true, status: 200,
+      json: async () => ({
+        config_info_list: [
+          {
+            config_source: 1, config_name: 'minimax-m4', display_config: { display_name: 'MiniMax-M4' },
+            reasoning_effort_config: { default_level: 'extra_high', options: ['light', 'high', 'extra_high'], support_thinking: true },
+          },
+          {
+            config_source: 1, config_name: 'glm-5.4', display_config: { display_name: 'GLM 5.4' },
+            reasoning_effort_config: { support_thinking: false },
+          },
+        ],
+      }),
+    }),
+    logger: { warn() {} },
+  })
+  const listed = await adapter.listModels('trae-cn')
+  const listById = (id) => listed.find((m) => m.id === id)
+  assert.deepEqual(listById('minimax-m4').reasoning, {
+    efforts: [
+      { id: 'light', name: '低' },
+      { id: 'high', name: '高' },
+      { id: 'extra_high', name: '超高' },
+    ],
+    defaultEffort: 'extra_high',
+  })
+  assert.equal('reasoning' in listById('glm-5.4'), false)
+  const resolved = await adapter.resolveModel('trae-cn', 'minimax-m4')
+  assert.equal(resolved.reasoning.defaultEffort, 'extra_high')
+})
+
 test('TRAE 请求体：reasoning / image / tool-addition 等私有 block 绝不原样透传（上游 4001）', () => {
   const body = prepareTraeBody({
     model: 'deepseek-v4.1-flash',
