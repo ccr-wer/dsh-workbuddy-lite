@@ -249,3 +249,39 @@ test('clearModelCache(realm)：只清指定 realm，不影响另一套账号体�
     clearModelCache()
   }
 })
+
+test('fetchModels：保留上游 reasoning 元数据（多档 / 固定档 / 无）', async () => {
+  clearModelCache()
+  const body = {
+    code: 0,
+    data: {
+      models: [
+        {
+          id: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash', maxInputTokens: 1000000, maxOutputTokens: 64000,
+          reasoning: { canDisableThinking: true, defaultEffort: 'high', supportedEfforts: ['low', 'high', 'max'] },
+        },
+        {
+          id: 'hy4std', name: 'Hy4', maxInputTokens: 960000, maxOutputTokens: 64000,
+          reasoning: { canDisableThinking: false, defaultEffort: 'high', supportedEfforts: ['high'] },
+        },
+        {
+          id: 'max-model', name: 'Max', maxInputTokens: 272000, maxOutputTokens: 72000,
+          reasoning: { effort: 'high', summary: 'auto' },
+        },
+        { id: 'glm-4.6', name: 'GLM-4.6', maxInputTokens: 131072, maxOutputTokens: 8192 },
+      ],
+      agents: [{ name: 'cli', models: ['deepseek-v4.1-flash', 'hy4std', 'max-model', 'glm-4.6'] }],
+    },
+  }
+  const restore = stubFetch(async () => ({ ok: true, json: async () => body }))
+  try {
+    const models = await fetchModels({ realm: 'cn', auth: { accessToken: 'a.b.c' }, force: true })
+    const byId = Object.fromEntries(models.map((m) => [m.id, m]))
+    assert.deepEqual(byId['deepseek-v4.1-flash'].reasoning, {
+      efforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true,
+    })
+    assert.deepEqual(byId.hy4std.reasoning, { efforts: ['high'], defaultEffort: 'high', canDisableThinking: false })
+    assert.deepEqual(byId['max-model'].reasoning, { efforts: ['high'], defaultEffort: 'high', canDisableThinking: false })
+    assert.equal(byId['glm-4.6'].reasoning, undefined)
+  } finally { restore(); clearModelCache() }
+})

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildBody, explainReject, mergeHeaders, sanitizeBrand, UNREADABLE_IMAGE_NOTE, TOOL_IMAGE_NOTE } from '../lib/adapter.js'
+import { buildBody, explainReject, mergeHeaders, sanitizeBrand, reasoningMeta, UNREADABLE_IMAGE_NOTE, TOOL_IMAGE_NOTE } from '../lib/adapter.js'
 
 test('sanitizeBrand 把 DeepSeek Harness 换掉，别的字一字不动', async () => {
   assert.equal(sanitizeBrand('You are an AI agent powered by DeepSeek Harness.'), 'You are an AI agent powered by WorkBuddy.')
@@ -362,4 +362,31 @@ test('单个工具结果带图：图片仍在该结果之后、下一条消息�
   const iTool = roles.indexOf('tool')
   assert.equal(roles[iTool + 1], 'user', '图片消息应紧跟单个工具结果')
   assert.ok(body.messages[iTool + 1].content.some((p) => p.type === 'image_url'))
+})
+
+test('reasoningMeta：多档位映射成 DSH 的 efforts + defaultEffort，单档位不暴露', async () => {
+  const meta = reasoningMeta({ efforts: ['low', 'high', 'max'], defaultEffort: 'high' })
+  assert.deepEqual(meta, {
+    efforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }, { id: 'max', name: '极致' }],
+    defaultEffort: 'high',
+  })
+  // 五档位（MiniMax-M4 / GPT-6 系列）也都有中文名
+  const five = reasoningMeta({ efforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high' })
+  assert.deepEqual(five.efforts.map((e) => e.name), ['低', '中', '高', '超高', '极致'])
+  // 单档位（Hy4 / auto）不暴露：宿主会多出一个只有一项的菜单
+  assert.equal(reasoningMeta({ efforts: ['high'], defaultEffort: 'high' }), undefined)
+  assert.equal(reasoningMeta(undefined), undefined)
+  // 未知 id 原样保留；defaultEffort 不在档位里就丢掉
+  assert.deepEqual(
+    reasoningMeta({ efforts: ['low', 'weird'], defaultEffort: 'nope' }).efforts,
+    [{ id: 'low', name: '低' }, { id: 'weird', name: 'weird' }],
+  )
+  assert.equal(reasoningMeta({ efforts: ['low', 'high'], defaultEffort: 'nope' }).defaultEffort, undefined)
+})
+
+test('buildBody：reasoningEffort 透传为上游 reasoning_effort，未选时不发', async () => {
+  const body = await buildBody({ model: 'm', reasoningEffort: 'max', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
+  assert.equal(body.reasoning_effort, 'max')
+  const plain = await buildBody({ model: 'm', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
+  assert.equal('reasoning_effort' in plain, false)
 })
