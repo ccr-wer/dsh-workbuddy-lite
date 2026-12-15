@@ -11,7 +11,7 @@ import { describeIdePlatforms, IDE_PLATFORMS, getIdeCredential } from '../lib/id
 import { addAccount, listAccounts, removeAccount } from '../lib/ide-accounts.js'
 import { QODER, QODER_GLOBAL, buildQoderMessages, buildQoderMessagesWithImages, normalizeQoderToolChoice, normalizeQoderTools, parseQoderModels, qDecode, qEncode, toQoderRequest, toQoderRequestWithImages } from '../lib/qoder-protocol.js'
 import { detectUpstreamError, isQoderQuotaError, qoderUpstreamDetail } from '../lib/qoder-stream.js'
-import { qoderAdapterMessages, repairFrames } from '../lib/qoder-adapter.js'
+import { QoderAdapter, qoderAdapterMessages, repairFrames } from '../lib/qoder-adapter.js'
 import { translateStream } from '../lib/adapter.js'
 import { IdeAdapter } from '../lib/ide-adapter.js'
 
@@ -776,6 +776,52 @@ test('Qoder 模型解析：优先取非空 chat 场景，别名单列，Preview 
   })
   assert.equal(kimi[0].category, 'public')
   assert.equal(kimi[1].category, 'legacy')
+})
+
+test('Qoder 思考强度：解析 thinking_config 档位，adapter 映射成 DSH reasoning', async () => {
+  const payload = {
+    chat: [
+      {
+        key: 'dfmodel', display_name: 'DeepSeek-Flash',
+        thinking_config: { disabled: {}, enabled: { efforts: { high: { is_default: true }, max: {}, low: {} }, is_default: true } },
+      },
+      {
+        key: 'kmodel_latest', display_name: 'Kimi-K3.1-Pro', is_reasoning: false,
+        thinking_config: { enabled: { efforts: { low: {}, high: { is_default: true }, max: {} } } },
+      },
+      { key: 'single', display_name: 'Single', thinking_config: { enabled: { efforts: { high: { is_default: true } } } } },
+      { key: 'plain', display_name: 'Plain' },
+    ],
+  }
+  const parsed = parseQoderModels(payload)
+  const byId = (id) => parsed.find((m) => m.id === id)
+  assert.deepEqual(byId('dfmodel').reasoning, { efforts: ['high', 'max', 'low'], defaultEffort: 'high' })
+  assert.deepEqual(byId('kmodel_latest').reasoning, { efforts: ['low', 'high', 'max'], defaultEffort: 'high' })
+  assert.deepEqual(byId('single').reasoning, { efforts: ['high'], defaultEffort: 'high' })
+  assert.equal(byId('plain').reasoning, undefined)
+
+  const adapter = new QoderAdapter({
+    getCredential: () => ({ token: 't', uid: 'u', expiresAt: Date.now() + 3600000 }),
+    fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(payload) }),
+  })
+  const models = await adapter.listModels('qoder-cn')
+  const listById = (id) => models.find((m) => m.id === id)
+  assert.deepEqual(listById('dfmodel').reasoning, {
+    efforts: [
+      { id: 'high', name: '高' },
+      { id: 'max', name: '极致' },
+      { id: 'low', name: '低' },
+    ],
+    defaultEffort: 'high',
+  })
+  // is_reasoning:false 但有 thinking_config 的模型也要暴露档位
+  assert.equal(listById('kmodel_latest').reasoning.efforts.length, 3)
+  // 单档位不暴露（避免空菜单），无元数据的模型没有该字段
+  assert.equal(listById('single').reasoning, undefined)
+  assert.equal('reasoning' in listById('plain'), false)
+
+  const resolved = await adapter.resolveModel('qoder-cn', 'dfmodel')
+  assert.equal(resolved.reasoning.defaultEffort, 'high')
 })
 
 test('Qoder 续期读账号池当前账号，而不是老的单账号 token 文件', async () => {
