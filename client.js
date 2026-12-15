@@ -146,6 +146,8 @@ window.__ModuleLoader__.load({
         tcTitle: '本回合上游额度与用量',
         tcNote: '额度取「相邻两次余额快照的差」；上游只给当前余额，没有流水，所以连续快问快答时这一项可能留空。',
         tcUnavailable: '该平台上没有可查的额度接口',
+        qpSub: '订阅',
+        qpTitle: '当前模型供应商与剩余额度',
       },
       en: {
         nav: 'Agent models',
@@ -274,6 +276,8 @@ window.__ModuleLoader__.load({
         tcTitle: 'Upstream quota and usage for this turn',
         tcNote: 'Quota is the difference between two balance snapshots. Upstreams only expose the current balance, so back-to-back turns may leave this blank.',
         tcUnavailable: 'No quota endpoint on this platform',
+        qpSub: 'Subscription',
+        qpTitle: 'Current provider and remaining quota',
       },
     }
 
@@ -398,6 +402,14 @@ window.__ModuleLoader__.load({
       .wb-tc-quota.is-spend { color:var(--dsw-alias-state-warn-primary); }
       .wb-tc-model { min-width:0; overflow:hidden; text-overflow:ellipsis; }
       .wb-tc-ellipsis { overflow:hidden; text-overflow:ellipsis; }
+      /* 输入栏左侧的「供应商 + 剩余额度」胶囊：对齐桌面端那种常驻额度条。 */
+      .wb-qpill { display:inline-flex; align-items:center; gap:6px; max-width:100%; height:24px; padding:0 8px;
+        border-radius:999px; font-size:12px; line-height:1; color:var(--dsw-alias-label-secondary); white-space:nowrap;
+        overflow:hidden; font-variant-numeric:tabular-nums; }
+      .wb-qpill-dot { flex:none; width:6px; height:6px; border-radius:50%; background:var(--dsw-alias-state-success-primary); }
+      .wb-qpill-sep { flex:none; opacity:.45; }
+      .wb-qpill-quota { color:var(--dsw-alias-label-tertiary); }
+      .wb-qpill-quota.is-low { color:var(--dsw-alias-state-warn-primary); }
     `
     if (typeof document !== 'undefined' && !document.querySelector('style[data-plugin-css="dsh-workbuddy"]')) {
       const tag = document.createElement('style')
@@ -1292,6 +1304,114 @@ window.__ModuleLoader__.load({
       }, nodes)
     }
 
+    /* ── 输入栏左侧的「供应商 + 剩余额度」胶囊 ─────────────────────────
+       挂在 `conversation.input.left`（session 级 list slot，输入栏左侧空位）。
+       当前会话选中的 provider 来自宿主 modelDirectories 的 session store
+       （current = { provider, model, reasoningEffort }）；余额复用 /turn-cost
+       的同一套 probe，查不到就只显示供应商名，不编数字。
+       只对我们接进来的 provider 显示，原生模型不占位。
+    ─────────────────────────────────────────────────────────────────── */
+
+    /** provider id → 展示名。订阅账号（sub:<id>）统一显示「订阅」。 */
+    function providerLabel(provider, t) {
+      switch (provider) {
+        case 'workbuddy': return 'WorkBuddy (腾讯)'
+        case 'workbuddy-global': return 'WorkBuddy (国际)'
+        case 'trae-cn': return 'TRAE (国内)'
+        case 'trae-global': return 'TRAE (国际)'
+        case 'qoder-cn': return 'Qoder (国内)'
+        case 'qoder-global': return 'Qoder (国际)'
+        default: return typeof provider === 'string' && provider.startsWith('sub:') ? t('qpSub') : ''
+      }
+    }
+
+    /** 把 provider + 余额折成胶囊片段。不是我们的 provider 返回 null（整颗不画）。 */
+    function quotaPillSegments(provider, quota, t) {
+      if (!isOurProvider(provider)) return null
+      const name = providerLabel(provider, t)
+      if (!name) return null
+      const segments = [{ key: 'provider', text: name }]
+      if (quota && Number.isFinite(quota.remaining)) {
+        const unit = typeof quota.unit === 'string' ? quota.unit : ''
+        const text = unit === '%'
+          ? `${fmtAmount(quota.remaining)}%`
+          : unit
+            ? `${fmtAmount(quota.remaining)} ${unit}`
+            : fmtAmount(quota.remaining)
+        segments.push({
+          key: 'quota',
+          text,
+          className: `wb-qpill-quota${quota.remaining <= 0 ? ' is-low' : ''}`,
+        })
+      }
+      return segments
+    }
+
+    function QuotaPill({ modelStore, ctx }) {
+      const t = useCallback((key, vars) => {
+        let text
+        try {
+          const value = ctx?.locale?.bind?.(NS)?.(key)
+          text = value && value !== key ? value : DICT.zh[key]
+        } catch { text = DICT.zh[key] }
+        text = text ?? key
+        for (const [name, value] of Object.entries(vars ?? {})) {
+          text = text.split(`{${name}}`).join(String(value))
+        }
+        return text
+      }, [ctx])
+
+      const [provider, setProvider] = useState(null)
+      const [quota, setQuota] = useState(null)
+
+      // 订阅当前会话的模型选择：切换模型时 provider 立刻跟着变。
+      useEffect(() => {
+        if (!modelStore) return undefined
+        const read = () => {
+          try { setProvider(modelStore.getSnapshot?.()?.current?.provider ?? null) }
+          catch { setProvider(null) }
+        }
+        read()
+        try {
+          const off = modelStore.subscribe?.(read)
+          return typeof off === 'function' ? off : undefined
+        } catch { return undefined }
+      }, [modelStore])
+
+      // provider 变化时查一次余额；之后每 60 秒刷新（余额随对话消耗变化）。
+      useEffect(() => {
+        if (!provider || !isOurProvider(provider)) {
+          setQuota(null)
+          return undefined
+        }
+        let stopped = false
+        const load = () => {
+          api(`/turn-cost?provider=${encodeURIComponent(provider)}`)
+            .then((out) => { if (!stopped) setQuota(out?.ok ? out : null) })
+            .catch(() => { if (!stopped) setQuota(null) })
+        }
+        load()
+        const timer = setInterval(load, 60_000)
+        const onFocus = () => load()
+        if (typeof window !== 'undefined') window.addEventListener?.('focus', onFocus)
+        return () => {
+          stopped = true
+          clearInterval(timer)
+          if (typeof window !== 'undefined') window.removeEventListener?.('focus', onFocus)
+        }
+      }, [provider])
+
+      const segments = quotaPillSegments(provider, quota, t)
+      if (segments === null) return null
+
+      const nodes = [h('span', { key: 'dot', className: 'wb-qpill-dot' })]
+      segments.forEach((segment, index) => {
+        if (index > 0) nodes.push(h('span', { key: `sep${index}`, className: 'wb-qpill-sep' }, '·'))
+        nodes.push(h('span', { key: segment.key, className: segment.className }, segment.text))
+      })
+      return h('span', { className: 'wb-qpill', title: t('qpTitle') }, nodes)
+    }
+
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, DICT), 'workbuddy: locale')
       ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -1311,13 +1431,32 @@ window.__ModuleLoader__.load({
         id: 'workbuddy-turn-cost',
         order: 20,
       }, props => h(TurnCost, { ...props, ctx })))
+
+      // 输入栏左侧的「供应商 + 剩余额度」胶囊（对齐桌面端的常驻额度条）。
+      // 当前会话的 provider 要从宿主 modelDirectories 的 session store 拿，
+      // 所以用可选注入：旧宿主没有该服务时回调不执行，胶囊不出现，不影响其余功能。
+      if (typeof ctx.inject === 'function') {
+        ctx.inject(['slots', 'modelDirectories'], (scope) => {
+          scope.slots.inject('conversation.input.left', () => scope.slots.register({
+            name: 'conversation.input.left',
+            id: 'workbuddy-quota-pill',
+            order: 10,
+            inject: (sessionId) => {
+              try {
+                const store = scope.modelDirectories?.directoryFor?.(sessionId)?.store
+                return store ? { modelStore: store } : {}
+              } catch { return {} }
+            },
+          }, props => h(QuotaPill, { ...props, ctx })))
+        })
+      }
     }
 
     exports.apply = apply
     exports.inject = inject
     exports.name = 'workbuddy'
     // 只给单测用：client 侧没法 import lib，纯逻辑只能从这里取出来验。
-    exports.__test__ = { costSegments, turnTailOf, isOurProvider, fmtHitPercent }
+    exports.__test__ = { costSegments, turnTailOf, isOurProvider, fmtHitPercent, providerLabel, quotaPillSegments }
     return module.exports
   },
 })

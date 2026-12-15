@@ -35,24 +35,34 @@ function loadBundle() {
   })
 }
 
-/** 假 ctx：只实现 client.js 真正用到的四个入口。 */
+/** 假 ctx：只实现 client.js 真正用到的入口。 */
 function fakeCtx() {
   const registrations = []
+  const modelDirectories = {
+    directoryFor: () => ({
+      store: {
+        getSnapshot: () => ({ current: { provider: 'workbuddy', model: 'DeepSeek-V3.2' } }),
+        subscribe: () => () => {},
+      },
+    }),
+  }
+  const slots = {
+    inject(name, fn) { return fn() },
+    register(spec, Component) {
+      registrations.push({ ...spec, Component })
+      return () => {}
+    },
+  }
   return {
     registrations,
     effect(fn) { const dispose = fn(); return () => { if (typeof dispose === 'function') dispose() } },
     locale: { register: () => () => {}, bind: () => (key) => key },
-    slots: {
-      inject(name, fn) { return fn() },
-      register(spec, Component) {
-        registrations.push({ ...spec, Component })
-        return () => {}
-      },
-    },
+    inject(deps, fn) { fn({ slots, modelDirectories }) },
+    slots,
   }
 }
 
-test('client bundle：注册设置页 + 回合结尾两处，slot 名与 id 都不重复', () => {
+test('client bundle：注册设置页 + 回合结尾 + 输入栏胶囊三处，slot 名与 id 都不重复', () => {
   const mod = loadBundle()
   const ctx = fakeCtx()
   mod.apply(ctx)
@@ -60,10 +70,15 @@ test('client bundle：注册设置页 + 回合结尾两处，slot 名与 id 都�
   const names = ctx.registrations.map((r) => r.name)
   assert.ok(names.includes('settings.section'), '设置页入口不能丢')
   assert.ok(names.includes('conversation.chat.turnTail'), '回合结尾要挂在原生 turnTail 上')
+  assert.ok(names.includes('conversation.input.left'), '输入栏胶囊要挂在 conversation.input.left 上')
 
   const tail = ctx.registrations.find((r) => r.name === 'conversation.chat.turnTail')
   assert.equal(tail.id, 'workbuddy-turn-cost', 'list slot 必须用固定 id 定址')
   assert.equal(typeof tail.Component, 'function')
+
+  const pill = ctx.registrations.find((r) => r.name === 'conversation.input.left')
+  assert.equal(pill.id, 'workbuddy-quota-pill', 'list slot 必须用固定 id 定址')
+  assert.equal(typeof pill.Component, 'function')
 
   // list slot 靠 id 区分，id 重复会互相覆盖。
   const ids = ctx.registrations.map((r) => `${r.name}#${r.id}`)
@@ -262,4 +277,27 @@ test('回合结尾：不是我们的模型时组件返回 null（不占位）', 
     openFile: () => {},
   })
   assert.equal(outer.type(outer.props), null)
+})
+
+test('输入栏胶囊：供应商名 + 剩余额度，查不到额度只显示供应商名', () => {
+  const { quotaPillSegments } = loadBundle().__test__
+  const t = (key) => ({ qpSub: '订阅' }[key] ?? key)
+
+  // 积分单位：数值保留原精度，单位跟在后面
+  const segs = quotaPillSegments('workbuddy', { ok: true, unit: '积分', remaining: 13220.06 }, t)
+  assert.deepEqual(segs.map((s) => s.text), ['WorkBuddy (腾讯)', '13220.06 积分'])
+
+  // 查不到余额 → 只显示供应商名，不编数字
+  assert.deepEqual(quotaPillSegments('trae-cn', null, t).map((s) => s.text), ['TRAE (国内)'])
+  assert.deepEqual(quotaPillSegments('qoder-global', { ok: false }, t).map((s) => s.text), ['Qoder (国际)'])
+
+  // 百分比单位不重复拼
+  assert.deepEqual(quotaPillSegments('qoder-cn', { unit: '%', remaining: 80 }, t).map((s) => s.text), ['Qoder (国内)', '80%'])
+
+  // 订阅账号统一显示「订阅」
+  assert.equal(quotaPillSegments('sub:abc123', null, t)[0].text, '订阅')
+
+  // 原生模型 / 空 provider 不占位
+  assert.equal(quotaPillSegments('deepseek', { unit: '积分', remaining: 1 }, t), null)
+  assert.equal(quotaPillSegments(null, null, t), null)
 })
