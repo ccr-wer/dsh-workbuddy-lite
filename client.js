@@ -52,16 +52,10 @@ window.__ModuleLoader__.load({
         staleBackend: '后端还是旧版本：请完全退出 dsh 再重新启动。只刷新设置页不会重载插件后端。',
         okImported: '已导入 {name}',
         okRemoved: '已移除',
-        usageTitle: '3 · 用量与额度',
-        usageHint: '能查到真实余额的平台显示数字；官方没有开放查询接口的平台会如实标注，不会编造。点击刷新重新拉取。',
-        usageRefresh: '刷新额度',
-        usageOk: '可查询',
-        usageUnavailable: '无公开接口',
-        usageNotLogin: '未登录',
+        usageInlineTitle: '用量（已用百分比，越低越充裕）',
+        usageRefresh: '刷新',
         usageError: '查询失败',
         usageReset: '重置：{t}',
-        usageNever: '查询次数少，暂无重置数据',
-        usageEmpty: '暂无可展示的额度',
         oauthLoginBtn: '一键登录',
         oauthLoginOpen: '打开授权页',
         oauthLoginStarted: '已生成授权链接：点链接在浏览器完成登录，成功后这里自动导入（不需要安装官方 CLI）。',
@@ -182,16 +176,10 @@ window.__ModuleLoader__.load({
         staleBackend: 'Backend is still the old version: fully quit dsh and start it again. Refreshing the page does not reload the plugin backend.',
         okImported: 'Imported {name}',
         okRemoved: 'Removed',
-        usageTitle: '3 · Usage & quotas',
-        usageHint: 'Platforms with a real balance API show numbers; those without a public quota API are marked honestly — no fabricated data. Click refresh to re-fetch.',
-        usageRefresh: 'Refresh quotas',
-        usageOk: 'Available',
-        usageUnavailable: 'No public API',
-        usageNotLogin: 'Not signed in',
+        usageInlineTitle: 'Usage (percent used — lower is better)',
+        usageRefresh: 'Refresh',
         usageError: 'Query failed',
         usageReset: 'Resets: {t}',
-        usageNever: 'Too few queries to estimate reset',
-        usageEmpty: 'No quotas to display',
         oauthLoginBtn: 'One-click sign in',
         oauthLoginOpen: 'Open authorization page',
         oauthLoginStarted: 'Authorization link is ready: open it and sign in in the browser — the subscription is imported automatically when done (no CLI install needed).',
@@ -306,6 +294,15 @@ window.__ModuleLoader__.load({
       .wb-row-main { flex:1; min-width:0; }
       .wb-row-name { font-size:13px; font-weight:500; color:var(--dsw-alias-label-primary); }
       .wb-row-sub { font-size:11px; color:var(--dsw-alias-label-tertiary); margin-top:2px; }
+      .wb-row-quota { margin-top:8px; padding-top:8px; border-top:1px dashed var(--dsw-alias-border-l2); display:flex; flex-direction:column; gap:6px; }
+      .wb-row-quota-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; color:var(--dsw-alias-label-tertiary); }
+      .wb-link-btn { font:inherit; font-size:11px; padding:0; border:none; background:none; color:var(--dsw-alias-label-secondary); cursor:pointer; text-decoration:underline; }
+      .wb-link-btn:disabled { opacity:0.5; cursor:default; }
+      .wb-quota-line { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--dsw-alias-label-secondary); }
+      .wb-quota-label { min-width:72px; }
+      .wb-quota-val { font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-primary); font-weight:500; min-width:42px; }
+      .wb-quota-bar { flex:1; max-width:180px; margin-top:0; }
+      .wb-quota-err { font-size:11px; color:var(--dsw-alias-state-error-primary); }
       .wb-btn { font:inherit; font-size:12px; padding:6px 12px; border-radius:var(--dsw-radius-sm, 8px); border:1px solid var(--dsw-alias-border-l3); background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); cursor:pointer; text-decoration:none; display:inline-block; line-height:1.4; transition:background-color var(--ds-transition-duration-fast, 0.1s), border-color var(--ds-transition-duration-fast, 0.1s); }
       .wb-btn:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover); border-color:var(--dsw-alias-border-l4); }
       .wb-btn:disabled { opacity:0.5; cursor:default; }
@@ -321,14 +318,6 @@ window.__ModuleLoader__.load({
       .wb-tag { font-size:11px; padding:2px 7px; border-radius:999px; border:1px solid var(--dsw-alias-border-l3); color:var(--dsw-alias-label-secondary); margin-left:8px; }
       .wb-details { margin-top:2px; }
       .wb-summary { font-size:13px; font-weight:500; color:var(--dsw-alias-label-secondary); cursor:pointer; }
-      .wb-usage-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-      .wb-usage-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
-      .wb-usage-card { border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-sm, 8px); padding:12px; background:var(--dsw-alias-bg-layer-1); }
-      .wb-usage-name { font-size:13px; font-weight:500; color:var(--dsw-alias-label-primary); display:flex; align-items:center; gap:6px; }
-      .wb-usage-meta { font-size:11px; color:var(--dsw-alias-label-tertiary); margin:4px 0 8px; }
-      .wb-usage-item { margin-top:8px; }
-      .wb-usage-row { display:flex; justify-content:space-between; font-size:12px; color:var(--dsw-alias-label-secondary); }
-      .wb-usage-val { font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-primary); font-weight:500; }
       .wb-bar { height:5px; border-radius:3px; background:var(--dsw-alias-border-l3); margin-top:4px; overflow:hidden; }
       .wb-bar-fill { height:100%; border-radius:3px; background:var(--dsw-alias-brand-primary); }
       .wb-st { font-size:10px; padding:1px 6px; border-radius:999px; border:1px solid var(--dsw-alias-border-l3); color:var(--dsw-alias-label-secondary); }
@@ -390,7 +379,7 @@ window.__ModuleLoader__.load({
       .wb-model-lock { color:var(--dsw-alias-state-warn-primary); border-color:var(--dsw-alias-state-warn-primary); }
       .wb-model-row.is-locked .wb-model-name, .wb-model-row.is-locked .wb-model-desc { color:var(--dsw-alias-label-tertiary); }
       .wb-sub-note { font-size:11px; line-height:1.6; color:var(--dsw-alias-label-tertiary); margin-top:8px; }
-      @media (max-width:560px) { .wb-grid, .wb-usage-grid { grid-template-columns:1fr; } }
+      @media (max-width:560px) { .wb-grid { grid-template-columns:1fr; } }
       @media (prefers-reduced-motion:reduce) { .wb-btn, .wb-input, .wb-textarea, .wb-fold-toggle { transition:none; } }
       /* 回合结尾的额度/用量行：尺寸对齐原生 footer 的图标按钮行，不抢视线。 */
       .wb-tc { display:inline-flex; align-items:center; gap:6px; max-width:100%; height:24px; padding:0 8px; border-radius:999px;
@@ -1029,13 +1018,38 @@ window.__ModuleLoader__.load({
                 const oauthProvider = ['codex', 'claude', 'gemini'].includes(c.provider)
                 const wbRealm = c.provider === 'workbuddy-cn' ? 'cn' : c.provider === 'workbuddy-global' ? 'global' : null
                 const isLoggingIn = (subLogin?.provider === c.provider) || (wbLogin?.realm === wbRealm)
+                // Claude 的订阅额度直接并入这一行，不再单独占一节「用量与额度」。
+                const claudeQuota = c.provider === 'claude'
+                  ? (usage?.providers ?? []).find((p) => p.id === 'claude')
+                  : null
                 return h('div', { key: c.provider, className: 'wb-row' },
                   h('div', { className: 'wb-row-main' },
                     h('div', { className: 'wb-row-name' }, c.label,
                       subLogin?.provider === c.provider && h('span', { className: 'wb-tag' }, t('oauthLoginWaiting'))),
                     h('div', { className: 'wb-row-sub' },
                       [c.account, c.note, c.expiresAt ? `valid until ${new Date(c.expiresAt).toLocaleDateString()}` : '']
-                        .filter(Boolean).join(' · '))),
+                        .filter(Boolean).join(' · ')),
+                    claudeQuota?.status === 'ok' && h('div', { className: 'wb-row-quota' },
+                      h('div', { className: 'wb-row-quota-head' },
+                        h('span', {}, t('usageInlineTitle')),
+                        h('button', { className: 'wb-link-btn', disabled: usageLoading, onClick: refreshUsage }, usageLoading ? '…' : t('usageRefresh'))),
+                      (claudeQuota.items ?? []).map((it) => {
+                        const pct = it.kind === 'used' && typeof it.value === 'number'
+                          ? Math.max(0, Math.min(100, it.value)) : null
+                        const display = typeof it.value === 'number'
+                          ? `${Number.isInteger(it.value) ? it.value : it.value.toFixed(2)} ${it.unit ?? ''}`.trim()
+                          : '—'
+                        const reset = it.resetsAt ? t('usageReset').replace('{t}', new Date(it.resetsAt).toLocaleString()) : ''
+                        return h('div', { key: it.label, className: 'wb-quota-line', title: reset || undefined },
+                          h('span', { className: 'wb-quota-label' }, it.label),
+                          h('span', { className: 'wb-quota-val' }, display),
+                          pct !== null && h('div', { className: 'wb-bar wb-quota-bar' },
+                            h('div', { className: 'wb-bar-fill', style: { width: `${pct}%` } })))
+                      })),
+                    claudeQuota?.status === 'error' && h('div', { className: 'wb-row-quota' },
+                      h('div', { className: 'wb-row-quota-head' },
+                        h('span', { className: 'wb-quota-err' }, `${t('usageError')}：${claudeQuota.reason ?? ''}`),
+                        h('button', { className: 'wb-link-btn', disabled: usageLoading, onClick: refreshUsage }, usageLoading ? '…' : t('usageRefresh'))))),
                   h('div', { className: 'wb-row-actions' },
                     // OAuth 一键登录：未登录（或凭据异常）时给；已接入的不再重复给，
                     // 否则看起来像「登录没生效」。
@@ -1084,44 +1098,6 @@ window.__ModuleLoader__.load({
         subs.length === 0
           ? h('div', { className: 'wb-card' }, h('p', { className: 'wb-desc' }, t('emptySubs')))
           : subs.map(subCard),
-
-        h('div', { className: 'wb-card' },
-          h('div', { className: 'wb-usage-head' },
-            h('h3', { className: 'wb-h3' }, t('usageTitle')),
-            h('button', { className: 'wb-btn', disabled: usageLoading, onClick: refreshUsage }, usageLoading ? '…' : t('usageRefresh'))),
-          h('p', { className: 'wb-desc' }, t('usageHint')),
-          (() => {
-            const providers = usage?.providers ?? []
-            const shown = providers.filter((p) => p.status === 'ok' || p.status === 'error' || p.status === 'not_logged_in')
-            if (!usage) return h('p', { className: 'wb-desc' }, t('loading'))
-            if (shown.length === 0) return h('p', { className: 'wb-desc' }, t('usageEmpty'))
-            return h('div', { className: 'wb-usage-grid' }, shown.map((p) => {
-              const stLabel = p.status === 'ok' ? t('usageOk') : p.status === 'not_logged_in' ? t('usageNotLogin') : t('usageError')
-              const stClass = p.status === 'ok' ? 'wb-st wb-st-ok' : 'wb-st wb-st-off'
-              return h('div', { key: p.id, className: 'wb-usage-card' },
-                h('div', { className: 'wb-usage-name' }, p.label, h('span', { className: stClass }, stLabel)),
-                h('div', { className: 'wb-usage-meta' },
-                  [p.account, p.note].filter(Boolean).join(' · ')),
-                p.status === 'ok'
-                  ? (p.items ?? []).map((it) => {
-                      const pct = it.kind === 'used' && typeof it.value === 'number'
-                        ? Math.max(0, Math.min(100, it.value)) : null
-                      const display = typeof it.value === 'number'
-                        ? `${Number.isInteger(it.value) ? it.value : it.value.toFixed(2)} ${it.unit ?? ''}`.trim()
-                        : '—'
-                      const reset = it.resetsAt ? t('usageReset').replace('{t}', new Date(it.resetsAt).toLocaleString()) : ''
-                      return h('div', { className: 'wb-usage-item' },
-                        h('div', { className: 'wb-usage-row' },
-                          h('span', {}, it.label), h('span', { className: 'wb-usage-val' }, display)),
-                        reset && h('div', { className: 'wb-usage-meta' }, reset),
-                        pct !== null && h('div', { className: 'wb-bar' },
-                          h('div', { className: 'wb-bar-fill', style: { width: `${pct}%` } })))
-                    })
-                  : h('p', { className: 'wb-desc' }, p.reason ?? ''),
-              )
-            }))
-          })(),
-        ),
 
         h('div', { className: 'wb-card' }, h('p', { className: 'wb-desc' }, t('apiKeyHint'))),
 
@@ -1224,14 +1200,17 @@ window.__ModuleLoader__.load({
 
       const segments = []
 
-      // 额度：有差值就报「这一轮花了多少」，只有余额就报「还剩多少」，都没有就整段不出现。
+      // 额度：有正差值就报「这一轮花了多少」，否则报「还剩多少」，都没有就整段不出现。
+      // 差值为 0（余额没变 / 回升记 0）或小到格式化后为 0 时不报消耗——
+      // 否则会显示成「额度 -0 积分」。
       if (quota) {
         const unit = quota.unit ? ` ${quota.unit}` : ''
-        if (Number.isFinite(quota.delta)) {
+        const spent = Number.isFinite(quota.delta) && quota.delta > 0 ? fmtAmount(quota.delta) : ''
+        if (spent !== '' && spent !== '0') {
           segments.push({
             key: 'quota',
-            text: `${t('tcQuota')} -${fmtAmount(quota.delta)}${unit}`,
-            className: `wb-tc-quota${quota.delta > 0 ? ' is-spend' : ''}`,
+            text: `${t('tcQuota')} -${spent}${unit}`,
+            className: 'wb-tc-quota is-spend',
           })
         } else if (Number.isFinite(quota.remaining)) {
           segments.push({ key: 'quota', text: `${t('tcQuota')} ${t('tcRemain', { v: fmtAmount(quota.remaining) })}`, className: 'wb-tc-quota' })

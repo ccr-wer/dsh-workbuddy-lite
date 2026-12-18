@@ -133,6 +133,27 @@ test('回合结尾：只有余额（首次采样 / 快照复用）时说「余�
   assert.deepEqual(segments.map((s) => s.text), ['额度 余 1200', 'Qwen3-Coder', '300 tok'])
 })
 
+test('回合结尾：差值为 0 或格式化后为 0 时不显示「-0」，退回显示剩余额度', () => {
+  const { costSegments } = loadBundle().__test__
+  const usage = { totalTokens: 203_000, outputTokens: 1_000, routes: [{ provider: 'workbuddy', model: 'deepseek-v4.1-flash' }] }
+
+  // 余额没变 / 回升记 0：不能出现「额度 -0 积分」
+  const zero = costSegments(usage, { unit: '积分', remaining: 42, delta: 0, refilled: false }, t)
+  assert.equal(zero[0].text, '额度 余 42')
+  assert.doesNotMatch(zero[0].className ?? '', /is-spend/)
+
+  const refilled = costSegments(usage, { unit: '积分', remaining: 42, delta: 0, refilled: true }, t)
+  assert.equal(refilled[0].text, '额度 余 42')
+
+  // 0.004 会被 fmtAmount 舍成 "0"，同样不能拼出 "-0"
+  const tiny = costSegments(usage, { unit: '积分', remaining: 42, delta: 0.004 }, t)
+  assert.equal(tiny[0].text, '额度 余 42')
+
+  // 差值为 0 又没有剩余额度可报：整段不出现，而不是显示 "-0"
+  const noRemain = costSegments(usage, { unit: '积分', delta: 0 }, t)
+  assert.equal(noRemain.find((s) => s.key === 'quota'), undefined)
+})
+
 test('命中率：只有恰好命中才显示 100，逼近时加小数位而不是虚报', () => {
   const { fmtHitPercent } = loadBundle().__test__
 
