@@ -322,3 +322,128 @@ test('输入栏胶囊：供应商名 + 剩余额度，查不到额度只显示�
   assert.equal(quotaPillSegments('deepseek', { unit: '积分', remaining: 1 }, t), null)
   assert.equal(quotaPillSegments(null, null, t), null)
 })
+
+test('用量总览：大数字缩写与按日 / 按月分组', () => {
+  const { fmtBigTokens, ledgerBuckets } = loadBundle().__test__
+  assert.equal(fmtBigTokens(0), '0')
+  assert.equal(fmtBigTokens(999), '999')
+  assert.equal(fmtBigTokens(1234), '1.23K')
+  assert.equal(fmtBigTokens(12_345), '12.35K')
+  assert.equal(fmtBigTokens(2_000_000), '2M')
+  assert.equal(fmtBigTokens(1_084_599_060), '1.08B')
+  assert.equal(fmtBigTokens(Number.NaN), '—')
+
+  const rows = [
+    { date: '2026-12-17', provider: 'workbuddy', model: 'deepseek-v4.1-flash', requests: 2, inputTokens: 1500, outputTokens: 150, cacheReadTokens: 500, cacheWriteTokens: 0, totalTokens: 1650 },
+    { date: '2026-12-17', provider: 'trae-cn', model: 'minimax-m4', requests: 1, inputTokens: 700, outputTokens: 70, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 770 },
+    { date: '2026-12-18', provider: 'workbuddy', model: 'deepseek-v4.1-flash', requests: 1, inputTokens: 100, outputTokens: 10, cacheReadTokens: 50, cacheWriteTokens: 0, totalTokens: 110 },
+    { date: '2026-11-30', provider: 'sub:abc', model: 'claude-sonnet-4-5', requests: 1, inputTokens: 300, outputTokens: 30, cacheReadTokens: 100, cacheWriteTokens: 0, totalTokens: 330 },
+  ]
+  const buckets = ledgerBuckets(rows)
+  assert.deepEqual(buckets.daily.map((b) => b.key), ['2026-11-30', '2026-12-17', '2026-12-18'])
+  assert.deepEqual(buckets.monthly.map((b) => b.key), ['2026-11', '2026-12'])
+  const dec17 = buckets.daily.find((b) => b.key === '2026-12-17')
+  assert.equal(dec17.totalTokens, 2420)
+  assert.equal(dec17.requests, 3)
+  assert.equal(dec17.byProvider.workbuddy.totalTokens, 1650)
+  assert.equal(dec17.byProvider['trae-cn'].totalTokens, 770)
+  assert.equal(dec17.byModel['workbuddy\u0000deepseek-v4.1-flash'].requests, 2)
+  const dec = buckets.monthly.find((b) => b.key === '2026-12')
+  assert.equal(dec.totalTokens, 2530)
+  assert.equal(buckets.totals.totalTokens, 2860)
+  assert.equal(buckets.totals.requests, 5)
+})
+
+test('用量总览：图表序列补全最近 14 天 / 12 个月', () => {
+  const { ledgerBuckets, ledgerSeries } = loadBundle().__test__
+  const buckets = ledgerBuckets([
+    { date: '2026-12-18', provider: 'workbuddy', model: 'm', requests: 1, inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 11 },
+  ])
+  const days = ledgerSeries(buckets, 'day')
+  assert.equal(days.length, 14)
+  assert.equal(days[days.length - 1].key, '2026-12-18')
+  assert.equal(days[days.length - 1].totalTokens, 11)
+  assert.equal(days[0].key, '2026-12-05')
+  assert.equal(days[0].totalTokens, 0)
+
+  const months = ledgerSeries(buckets, 'month')
+  assert.equal(months.length, 12)
+  assert.equal(months[months.length - 1].key, '2026-12')
+  assert.equal(months[months.length - 1].totalTokens, 11)
+  assert.equal(months[0].key, '2026-01')
+  assert.equal(ledgerSeries(ledgerBuckets([]), 'day').length, 0)
+})
+
+test('用量总览：provider 配色类按 Agent 固定分配', () => {
+  const { ledgerProviderClass } = loadBundle().__test__
+  assert.equal(ledgerProviderClass('workbuddy'), 'p0')
+  assert.equal(ledgerProviderClass('workbuddy-global'), 'p1')
+  assert.equal(ledgerProviderClass('trae-cn'), 'p2')
+  assert.equal(ledgerProviderClass('trae-global'), 'p3')
+  assert.equal(ledgerProviderClass('qoder-cn'), 'p4')
+  assert.equal(ledgerProviderClass('qoder-global'), 'p5')
+  assert.equal(ledgerProviderClass('sub:abc'), 'p6')
+  assert.equal(ledgerProviderClass('deepseek-account'), 'p7')
+  assert.equal(ledgerProviderClass('ccr1'), 'p8')
+  assert.equal(ledgerProviderClass('some-future-provider'), 'p9')
+})
+
+test('用量总览：分布列表覆盖全部供应商与模型，不因所选时段没用过就消失', () => {
+  const { ledgerBuckets, ledgerDistProviders, ledgerDistModels } = loadBundle().__test__
+  const rows = [
+    { date: '2026-12-16', provider: 'deepseek-account', model: 'deepseek-flash', requests: 10, inputTokens: 100, outputTokens: 10, cacheReadTokens: 900, cacheWriteTokens: 0, totalTokens: 1010 },
+    { date: '2026-12-16', provider: 'qoder-global', model: 'dfmodel', requests: 2, inputTokens: 50, outputTokens: 5, cacheReadTokens: 100, cacheWriteTokens: 0, totalTokens: 155 },
+    { date: '2026-12-18', provider: 'workbuddy', model: 'deepseek-v4.1-flash', requests: 3, inputTokens: 200, outputTokens: 20, cacheReadTokens: 100, cacheWriteTokens: 0, totalTokens: 320 },
+    { date: '2026-12-18', provider: 'workbuddy-global', model: 'hy4flash-free', requests: 1, inputTokens: 30, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 33 },
+  ]
+  const buckets = ledgerBuckets(rows)
+  // totals 也按 provider / model 分组，供「累计」分布使用
+  assert.equal(buckets.totals.byProvider['deepseek-account'].totalTokens, 1010)
+  assert.equal(buckets.totals.byModel['workbuddy\u0000deepseek-v4.1-flash'].requests, 3)
+
+  const dec18 = buckets.daily.find((b) => b.key === '2026-12-18')
+  const period = ledgerDistProviders(buckets.totals, dec18, 'period')
+  // 本时段（12-18）没用过的供应商仍列出，值为 0 并标记 zero，累计值保留
+  assert.deepEqual(period.map((p) => p.provider), ['workbuddy', 'workbuddy-global', 'deepseek-account', 'qoder-global'])
+  assert.equal(period[0].bucket.totalTokens, 320)
+  assert.equal(period[2].bucket.totalTokens, 0)
+  assert.equal(period[2].zero, true)
+  assert.equal(period[2].cum.totalTokens, 1010)
+
+  const cumulative = ledgerDistProviders(buckets.totals, dec18, 'cumulative')
+  assert.deepEqual(cumulative.map((p) => p.provider), ['deepseek-account', 'workbuddy', 'qoder-global', 'workbuddy-global'])
+  assert.equal(cumulative[0].bucket.totalTokens, 1010)
+  assert.equal(cumulative.every((p) => p.zero === false), true)
+
+  // 模型列表不截断：本时段 2 个；累计 4 个（历史用过的都在）
+  assert.equal(ledgerDistModels(buckets.totals, dec18, 'period').length, 2)
+  const allModels = ledgerDistModels(buckets.totals, dec18, 'cumulative')
+  assert.equal(allModels.length, 4)
+  assert.equal(allModels[0].model, 'deepseek-flash')
+})
+
+test('用量总览：订阅账号显示账号名而不是笼统的「订阅」', () => {
+  const { ledgerProviderLabel } = loadBundle().__test__
+  const t = (k) => (k === 'qpSub' ? '订阅' : k)
+  const subLabels = new Map([['sub:87990d9f-1111', 'Antigravity（反重力）']])
+  assert.equal(ledgerProviderLabel('sub:87990d9f-1111', t, subLabels), 'Antigravity（反重力）')
+  assert.equal(ledgerProviderLabel('sub:unknown', t, subLabels), '订阅')
+  assert.equal(ledgerProviderLabel('deepseek-account', t, subLabels), 'DeepSeek 官方')
+  assert.equal(ledgerProviderLabel('ccr1', t, subLabels), 'ccr1')
+})
+
+test('用量总览：缓存命中率按提示侧总量计算，官方账号不会算出几千 %', () => {
+  const { ledgerHitRate } = loadBundle().__test__
+  // DeepSeek 官方账号：inputTokens 不含缓存命中，缓存 10.6 亿 / 提示侧 10.6 亿 ≈ 98.2%
+  assert.equal(ledgerHitRate({
+    inputTokens: 19_156_197, outputTokens: 1_873_839, cacheReadTokens: 1_063_569_024, cacheWriteTokens: 0, totalTokens: 1_084_599_060,
+  }), '98.2%')
+  // WorkBuddy：inputTokens 已含缓存，500 / 1500 = 33.3%
+  assert.equal(ledgerHitRate({
+    inputTokens: 1000, outputTokens: 100, cacheReadTokens: 500, cacheWriteTokens: 0, totalTokens: 1600,
+  }), '33.3%')
+  // 无缓存 / 空桶
+  assert.equal(ledgerHitRate({ inputTokens: 700, outputTokens: 70, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 770 }), '0%')
+  assert.equal(ledgerHitRate({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }), '—')
+  assert.equal(ledgerHitRate(null), '—')
+})

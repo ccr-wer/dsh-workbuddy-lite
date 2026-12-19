@@ -56,6 +56,30 @@ window.__ModuleLoader__.load({
         usageRefresh: '刷新',
         usageError: '查询失败',
         usageReset: '重置：{t}',
+        ledgerTitle: '用量总览',
+        ledgerHint: '所有供应商的真实 token 消耗汇总（WorkBuddy / TRAE / Qoder / DeepSeek 官方 / 自定义供应商，输入 / 输出 / 缓存命中）。各平台额度单位不同，统一按 token 口径统计，按每日、每月查看；数据来自本机 DSH 会话记录，随新回合自动累积。',
+        ledgerDaily: '每日',
+        ledgerMonthly: '每月',
+        ledgerRefresh: '刷新',
+        ledgerUpdated: '更新于 {t}',
+        ledgerLoading: '正在统计历史会话，首次可能需要几秒…',
+        ledgerToday: '今日消耗',
+        ledgerThisMonth: '本月消耗',
+        ledgerAll: '累计消耗',
+        ledgerCacheHit: '缓存命中率',
+        ledgerRequests: '请求数',
+        ledgerReqUnit: '次请求',
+        ledgerByProvider: '按 Agent 分布',
+        ledgerByModel: '按模型分布',
+        ledgerScopePeriod: '本时段',
+        ledgerScopeAll: '累计',
+        ledgerNoData: '该时段暂无用量记录',
+        ledgerDay: '日期',
+        ledgerMonth: '月份',
+        ledgerInput: '输入',
+        ledgerOutput: '输出',
+        ledgerTotal: '合计',
+        ledgerEmpty: '还没有用量记录。用已导入的 Agent 聊几轮后，这里就会出现每日 / 每月的汇总清单。',
         oauthLoginBtn: '一键登录',
         oauthLoginOpen: '打开授权页',
         oauthLoginStarted: '已生成授权链接：点链接在浏览器完成登录，成功后这里自动导入（不需要安装官方 CLI）。',
@@ -180,6 +204,30 @@ window.__ModuleLoader__.load({
         usageRefresh: 'Refresh',
         usageError: 'Query failed',
         usageReset: 'Resets: {t}',
+        ledgerTitle: 'Usage overview',
+        ledgerHint: 'Real token usage across every provider (WorkBuddy / TRAE / Qoder / DeepSeek official / custom providers — input, output, cache hits). Quota units differ per platform, so everything is counted in tokens — by day or by month, from local DSH session logs, updated as new turns arrive.',
+        ledgerDaily: 'Daily',
+        ledgerMonthly: 'Monthly',
+        ledgerRefresh: 'Refresh',
+        ledgerUpdated: 'Updated {t}',
+        ledgerLoading: 'Scanning session logs — the first run may take a few seconds…',
+        ledgerToday: 'Today',
+        ledgerThisMonth: 'This month',
+        ledgerAll: 'All time',
+        ledgerCacheHit: 'Cache hit rate',
+        ledgerRequests: 'Requests',
+        ledgerReqUnit: 'requests',
+        ledgerByProvider: 'By agent',
+        ledgerByModel: 'By model',
+        ledgerScopePeriod: 'Selected',
+        ledgerScopeAll: 'All time',
+        ledgerNoData: 'No usage in this period',
+        ledgerDay: 'Date',
+        ledgerMonth: 'Month',
+        ledgerInput: 'Input',
+        ledgerOutput: 'Output',
+        ledgerTotal: 'Total',
+        ledgerEmpty: 'No usage yet. Chat with an imported agent and daily/monthly totals will appear here.',
         oauthLoginBtn: 'One-click sign in',
         oauthLoginOpen: 'Open authorization page',
         oauthLoginStarted: 'Authorization link is ready: open it and sign in in the browser — the subscription is imported automatically when done (no CLI install needed).',
@@ -303,6 +351,62 @@ window.__ModuleLoader__.load({
       .wb-quota-val { font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-primary); font-weight:500; min-width:42px; }
       .wb-quota-bar { flex:1; max-width:180px; margin-top:0; }
       .wb-quota-err { font-size:11px; color:var(--dsw-alias-state-error-primary); }
+      .wb-ledger-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:12px; }
+      .wb-ledger-head-actions { display:flex; align-items:center; gap:8px; flex:none; }
+      .wb-ledger-updated { font-size:10px; color:var(--dsw-alias-label-tertiary); white-space:nowrap; font-variant-numeric:tabular-nums; }
+      .wb-ledger-sub { font-size:11px; line-height:1.5; color:var(--dsw-alias-label-tertiary); margin:3px 0 0; }
+      .wb-ledger-tiles { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; }
+      .wb-ledger-tile { border:1px solid var(--dsw-alias-border-l2); border-radius:var(--dsw-radius-sm, 8px); padding:10px 12px; background:var(--dsw-alias-bg-layer-2); min-width:0; }
+      .wb-ledger-tile-label { font-size:11px; color:var(--dsw-alias-label-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .wb-ledger-tile-value { font-size:18px; font-weight:600; line-height:1.25; color:var(--dsw-alias-label-primary); font-variant-numeric:tabular-nums; margin-top:3px; }
+      .wb-ledger-tile-sub { font-size:10px; color:var(--dsw-alias-label-tertiary); margin-top:2px; }
+      .wb-ledger-tabs { display:inline-flex; padding:2px; border-radius:999px; background:var(--dsw-alias-bg-layer-2); border:1px solid var(--dsw-alias-border-l2); }
+      .wb-ledger-tab { font:inherit; font-size:11px; padding:4px 12px; border:none; background:transparent; color:var(--dsw-alias-label-secondary); border-radius:999px; cursor:pointer; }
+      .wb-ledger-tab.is-active { background:var(--dsw-alias-button-primary-fill); color:var(--dsw-alias-label-primary-foreground); }
+      .wb-ledger-chart { display:flex; align-items:flex-end; gap:4px; padding:10px 2px 0; border-bottom:1px solid var(--dsw-alias-border-l2); margin-top:14px; }
+      .wb-ledger-col { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:4px; cursor:pointer; }
+      .wb-ledger-barwrap { height:96px; width:100%; display:flex; align-items:flex-end; justify-content:center; }
+      .wb-ledger-bar { width:70%; max-width:22px; min-height:2px; border-radius:3px 3px 0 0; background:var(--dsw-alias-brand-primary); opacity:.45; transition:opacity .12s ease; }
+      .wb-ledger-col:hover .wb-ledger-bar { opacity:.75; }
+      .wb-ledger-col.is-active .wb-ledger-bar { opacity:1; }
+      .wb-ledger-bar.is-empty { opacity:.12; }
+      .wb-ledger-x { font-size:9px; color:var(--dsw-alias-label-tertiary); white-space:nowrap; }
+      .wb-ledger-col.is-active .wb-ledger-x { color:var(--dsw-alias-label-primary); font-weight:500; }
+      .wb-ledger-detail-wrap { margin-top:14px; }
+      .wb-ledger-dist-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+      .wb-ledger-tabs-sm { padding:1px; }
+      .wb-ledger-tabs-sm .wb-ledger-tab { font-size:10px; padding:2px 9px; }
+      .wb-ledger-detail { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:10px; }
+      .wb-ledger-panel-title { font-size:11px; color:var(--dsw-alias-label-tertiary); margin-bottom:6px; }
+      .wb-ledger-prow { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--dsw-alias-label-secondary); padding:3px 0; }
+      .wb-ledger-prow.is-zero { opacity:.55; }
+      .wb-ledger-pzero { font-size:10px; color:var(--dsw-alias-label-tertiary); white-space:nowrap; font-variant-numeric:tabular-nums; }
+      .wb-ledger-plist, .wb-ledger-mlist { max-height:232px; overflow:auto; padding-right:4px; }
+      .wb-ledger-dot { width:8px; height:8px; border-radius:50%; flex:none; }
+      .wb-ledger-dot.p0 { background:var(--dsw-alias-brand-primary); }
+      .wb-ledger-dot.p1 { background:var(--dsw-alias-state-success-primary); }
+      .wb-ledger-dot.p2 { background:var(--dsw-alias-state-warn-primary); }
+      .wb-ledger-dot.p3 { background:var(--dsw-alias-state-error-primary); }
+      .wb-ledger-dot.p4 { background:var(--dsw-alias-state-success-secondary); }
+      .wb-ledger-dot.p5 { background:var(--dsw-alias-state-warn-secondary); }
+      .wb-ledger-dot.p6 { background:var(--dsw-alias-label-tertiary); }
+      .wb-ledger-dot.p7 { background:var(--dsw-alias-state-business-primary); }
+      .wb-ledger-dot.p8 { background:var(--dsw-alias-state-done-primary); }
+      .wb-ledger-dot.p9 { background:var(--dsw-alias-state-idle-primary); }
+      .wb-ledger-pname { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dsw-alias-label-primary); }
+      .wb-ledger-pval { font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-primary); font-weight:500; }
+      .wb-ledger-pshare { font-size:10px; color:var(--dsw-alias-label-tertiary); width:40px; text-align:right; font-variant-numeric:tabular-nums; }
+      .wb-ledger-mrow { display:flex; align-items:baseline; justify-content:space-between; gap:8px; font-size:11px; padding:3px 0; }
+      .wb-ledger-mname { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dsw-alias-label-secondary); }
+      .wb-ledger-mprov { color:var(--dsw-alias-label-tertiary); }
+      .wb-ledger-scroll { max-height:240px; overflow:auto; margin-top:14px; border-top:1px solid var(--dsw-alias-border-l2); }
+      .wb-ledger-table { width:100%; border-collapse:collapse; font-size:11px; }
+      .wb-ledger-table th { text-align:right; font-weight:500; color:var(--dsw-alias-label-tertiary); padding:6px; border-bottom:1px solid var(--dsw-alias-border-l2); white-space:nowrap; }
+      .wb-ledger-table td { text-align:right; padding:6px; color:var(--dsw-alias-label-secondary); border-bottom:1px solid var(--dsw-alias-border-l2); font-variant-numeric:tabular-nums; white-space:nowrap; }
+      .wb-ledger-table th:first-child, .wb-ledger-table td:first-child { text-align:left; }
+      .wb-ledger-table tbody tr { cursor:pointer; }
+      .wb-ledger-table tbody tr:hover td { background:var(--dsw-alias-interactive-bg-hover); }
+      .wb-ledger-table tbody tr.is-active td { color:var(--dsw-alias-label-primary); font-weight:500; }
       .wb-btn { font:inherit; font-size:12px; padding:6px 12px; border-radius:var(--dsw-radius-sm, 8px); border:1px solid var(--dsw-alias-border-l3); background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); cursor:pointer; text-decoration:none; display:inline-block; line-height:1.4; transition:background-color var(--ds-transition-duration-fast, 0.1s), border-color var(--ds-transition-duration-fast, 0.1s); }
       .wb-btn:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover); border-color:var(--dsw-alias-border-l4); }
       .wb-btn:disabled { opacity:0.5; cursor:default; }
@@ -380,6 +484,7 @@ window.__ModuleLoader__.load({
       .wb-model-row.is-locked .wb-model-name, .wb-model-row.is-locked .wb-model-desc { color:var(--dsw-alias-label-tertiary); }
       .wb-sub-note { font-size:11px; line-height:1.6; color:var(--dsw-alias-label-tertiary); margin-top:8px; }
       @media (max-width:560px) { .wb-grid { grid-template-columns:1fr; } }
+      @media (max-width:640px) { .wb-ledger-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); } .wb-ledger-detail { grid-template-columns:1fr; } .wb-ledger-head { flex-wrap:wrap; } }
       @media (prefers-reduced-motion:reduce) { .wb-btn, .wb-input, .wb-textarea, .wb-fold-toggle { transition:none; } }
       /* 回合结尾的额度/用量行：尺寸对齐原生 footer 的图标按钮行，不抢视线。 */
       .wb-tc { display:inline-flex; align-items:center; gap:6px; max-width:100%; height:24px; padding:0 8px; border-radius:999px;
@@ -409,7 +514,7 @@ window.__ModuleLoader__.load({
 
     async function api(path, options) {
       const ctrl = new AbortController()
-      const timer = setTimeout(() => ctrl.abort(), 10000)
+      const timer = setTimeout(() => ctrl.abort(), options?.timeout ?? 10000)
       try {
         const { timeout, ...rest } = options ?? {}
         const response = await fetch(`${API}${path}`, { ...rest, signal: ctrl.signal })
@@ -444,6 +549,14 @@ window.__ModuleLoader__.load({
       const [wbCards, setWbCards] = useState({})   // { [realm]: { loggedIn, account, balance, error } }
       const [wbClaims, setWbClaims] = useState({}) // { [realm]: { outcome, credit, at } }
       const [wbModels, setWbModels] = useState({}) // { [realm]: { models, items, error } }
+      // 用量总览（会话日志汇总账本）
+      const [ledger, setLedger] = useState(null)
+      const [ledgerLoading, setLedgerLoading] = useState(false)
+      const [ledgerError, setLedgerError] = useState('')
+      const [ledgerView, setLedgerView] = useState('day')
+      const [ledgerSelDay, setLedgerSelDay] = useState('')
+      const [ledgerSelMonth, setLedgerSelMonth] = useState('')
+      const [ledgerDistScope, setLedgerDistScope] = useState('period')
 
       const countByCategory = (items) => {
         const counts = { public: 0, legacy: 0, alias: 0 }
@@ -671,6 +784,19 @@ window.__ModuleLoader__.load({
         catch (e) { setMsg({ ok: false, text: String(e.message ?? e) }) }
         finally { setUsageLoading(false) }
       }
+
+      const loadLedger = useCallback(async (force = false) => {
+        setLedgerLoading(true); setLedgerError('')
+        try {
+          const out = await api(`/usage/ledger${force ? '?refresh=1' : ''}`, { timeout: 60000 })
+          if (out?.ok === false) throw new Error(out.error ?? 'ledger failed')
+          setLedger(out)
+        } catch (e) {
+          setLedgerError(String(e.message ?? e))
+        } finally { setLedgerLoading(false) }
+      }, [])
+      // 会话日志扫描较慢（首次几秒），单独加载，不阻塞设置页其余部分。
+      useEffect(() => { void loadLedger(false) }, [loadLedger])
 
       const [wbFold, setWbFold] = useState({}) // { [realm]: 'accounts' | 'models' | null }
       const toggleFold = (realm, which) => {
@@ -990,6 +1116,157 @@ window.__ModuleLoader__.load({
         )
       }
 
+      /* ── 用量总览卡片：已导入 Agent 的每日 / 每月 token 汇总清单 ── */
+      const renderLedger = () => {
+        const rows = Array.isArray(ledger?.rows) ? ledger.rows : []
+        const buckets = ledgerBuckets(rows)
+        const totals = buckets.totals
+        const todayKey = ledgerDateKey(new Date())
+        const monthKey = todayKey.slice(0, 7)
+        const todayBucket = buckets.daily.find((b) => b.key === todayKey)
+        const monthBucket = buckets.monthly.find((b) => b.key === monthKey)
+        const list = ledgerView === 'month' ? buckets.monthly : buckets.daily
+        const series = ledgerSeries(buckets, ledgerView)
+        const latestKey = list[list.length - 1]?.key ?? ''
+        const preferredKey = ledgerView === 'month' ? monthKey : todayKey
+        const fallbackKey = list.some((b) => b.key === preferredKey) ? preferredKey : latestKey
+        const pickedKey = ledgerView === 'month' ? ledgerSelMonth : ledgerSelDay
+        const activeKey = pickedKey && list.some((b) => b.key === pickedKey) ? pickedKey : fallbackKey
+        const active = list.find((b) => b.key === activeKey) ?? null
+        const maxTokens = series.reduce((max, item) => Math.max(max, item.totalTokens), 0)
+        const hitRate = (bucket) => ledgerHitRate(bucket)
+        // 订阅账号在日志里是 sub:<accountId>，用设置页已加载的订阅列表映射回账号名
+        // （Claude Pro / Max、Antigravity（反重力）、ChatGPT / Codex），比统一显示「订阅」清楚。
+        const subLabels = new Map((Array.isArray(subs) ? subs : []).map((a) => [`sub:${a.id}`, a.label || `sub:${String(a.id).slice(0, 8)}`]))
+        const tile = (label, value, sub) => h('div', { key: label, className: 'wb-ledger-tile' },
+          h('div', { className: 'wb-ledger-tile-label' }, label),
+          h('div', { className: 'wb-ledger-tile-value' }, value),
+          sub && h('div', { className: 'wb-ledger-tile-sub' }, sub))
+
+        const body = () => {
+          if (ledgerError && !ledger) return h('p', { className: 'wb-desc wb-err' }, ledgerError)
+          if (!ledger) return h('p', { className: 'wb-desc' }, ledgerLoading ? t('ledgerLoading') : t('loading'))
+          if (rows.length === 0) return h('p', { className: 'wb-desc' }, t('ledgerEmpty'))
+          return [
+            h('div', { key: 'tiles', className: 'wb-ledger-tiles' },
+              tile(t('ledgerToday'), fmtBigTokens(todayBucket?.totalTokens ?? 0), `${todayBucket?.requests ?? 0} ${t('ledgerReqUnit')}`),
+              tile(t('ledgerThisMonth'), fmtBigTokens(monthBucket?.totalTokens ?? 0), `${monthBucket?.requests ?? 0} ${t('ledgerReqUnit')}`),
+              tile(t('ledgerAll'), fmtBigTokens(totals.totalTokens), `${totals.requests} ${t('ledgerReqUnit')}`),
+              tile(t('ledgerCacheHit'), hitRate(totals), `${fmtBigTokens(totals.cacheReadTokens)} / ${fmtBigTokens(totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens)}`)),
+            h('div', { key: 'chart', className: 'wb-ledger-chart' }, series.map((item) => {
+              const height = item.totalTokens > 0 && maxTokens > 0
+                ? Math.max(2, Math.round((item.totalTokens / maxTokens) * 96)) : 0
+              const label = ledgerView === 'month' ? `${Number(item.key.slice(5))}月` : item.key.slice(5)
+              const select = () => {
+                if (ledgerView === 'month') setLedgerSelMonth(item.key)
+                else setLedgerSelDay(item.key)
+              }
+              return h('div', {
+                key: item.key,
+                className: `wb-ledger-col${item.key === activeKey ? ' is-active' : ''}`,
+                title: `${item.key} · ${item.totalTokens.toLocaleString()} tokens`,
+                onClick: select,
+              },
+                h('div', { className: 'wb-ledger-barwrap' },
+                  h('div', {
+                    className: `wb-ledger-bar${item.totalTokens === 0 ? ' is-empty' : ''}`,
+                    style: { height: `${height}px` },
+                  })),
+                h('div', { className: 'wb-ledger-x' }, label))
+            })),
+            active
+              ? (() => {
+                  const distScope = ledgerDistScope === 'cumulative' ? 'cumulative' : 'period'
+                  const cumulative = distScope === 'cumulative'
+                  const distProviders = ledgerDistProviders(totals, active, distScope)
+                  const distModels = ledgerDistModels(totals, active, distScope)
+                  return h('div', { key: 'detail', className: 'wb-ledger-detail-wrap' },
+                    h('div', { className: 'wb-ledger-dist-head' },
+                      h('span', { className: 'wb-ledger-panel-title', style: { marginBottom: 0 } }, cumulative ? t('ledgerScopeAll') : active.key),
+                      h('div', { className: 'wb-ledger-tabs wb-ledger-tabs-sm' },
+                        h('button', {
+                          className: `wb-ledger-tab${distScope === 'period' ? ' is-active' : ''}`,
+                          onClick: () => setLedgerDistScope('period'),
+                        }, t('ledgerScopePeriod')),
+                        h('button', {
+                          className: `wb-ledger-tab${distScope === 'cumulative' ? ' is-active' : ''}`,
+                          onClick: () => setLedgerDistScope('cumulative'),
+                        }, t('ledgerScopeAll')))),
+                    h('div', { className: 'wb-ledger-detail' },
+                      h('div', {},
+                        h('div', { className: 'wb-ledger-panel-title' }, `${t('ledgerByProvider')} · ${distProviders.length}`),
+                        h('div', { className: 'wb-ledger-plist' }, distProviders.map(({ provider, bucket, cum, total, zero }) => {
+                          const share = total > 0 ? Math.round((bucket.totalTokens / total) * 100) : 0
+                          return h('div', {
+                            key: provider,
+                            className: `wb-ledger-prow${zero ? ' is-zero' : ''}`,
+                            title: `${bucket.requests} ${t('ledgerReqUnit')} · ${t('ledgerInput')} ${bucket.inputTokens.toLocaleString()} · ${t('ledgerOutput')} ${bucket.outputTokens.toLocaleString()} · ${t('ledgerCacheHit')} ${hitRate(bucket)}`,
+                          },
+                            h('span', { className: `wb-ledger-dot ${ledgerProviderClass(provider)}` }),
+                            h('span', { className: 'wb-ledger-pname' }, ledgerProviderLabel(provider, t, subLabels)),
+                            h('span', { className: 'wb-ledger-pval' }, fmtBigTokens(bucket.totalTokens)),
+                            zero && h('span', { className: 'wb-ledger-pzero' }, `${t('ledgerScopeAll')} ${fmtBigTokens(cum.totalTokens)}`),
+                            !zero && h('span', { className: 'wb-ledger-pshare' }, `${share}%`))
+                        }))),
+                      h('div', {},
+                        h('div', { className: 'wb-ledger-panel-title' }, `${t('ledgerByModel')} · ${distModels.length}`),
+                        h('div', { className: 'wb-ledger-mlist' }, distModels.map((item) => h('div', { key: `${item.provider}\u0000${item.model}`, className: 'wb-ledger-mrow' },
+                          h('span', { className: 'wb-ledger-mname' },
+                            item.model,
+                            h('span', { className: 'wb-ledger-mprov' }, ` · ${ledgerProviderLabel(item.provider, t, subLabels)}`)),
+                          h('span', { className: 'wb-ledger-pval', title: `${item.totalTokens.toLocaleString()} tokens` }, fmtBigTokens(item.totalTokens))))))))
+                })()
+              : h('p', { key: 'nodata', className: 'wb-desc', style: { marginTop: '10px' } }, t('ledgerNoData')),
+            h('div', { key: 'table', className: 'wb-ledger-scroll' },
+              h('table', { className: 'wb-ledger-table' },
+                h('thead', {}, h('tr', {},
+                  h('th', {}, ledgerView === 'month' ? t('ledgerMonth') : t('ledgerDay')),
+                  h('th', {}, t('ledgerRequests')),
+                  h('th', {}, t('ledgerInput')),
+                  h('th', {}, t('ledgerOutput')),
+                  h('th', {}, t('ledgerCacheHit')),
+                  h('th', {}, t('ledgerTotal')))),
+                h('tbody', {}, [...list].reverse().map((bucket) => {
+                  const select = () => {
+                    if (ledgerView === 'month') setLedgerSelMonth(bucket.key)
+                    else setLedgerSelDay(bucket.key)
+                  }
+                  return h('tr', {
+                    key: bucket.key,
+                    className: bucket.key === activeKey ? 'is-active' : '',
+                    onClick: select,
+                  },
+                    h('td', {}, bucket.key),
+                    h('td', {}, String(bucket.requests)),
+                    h('td', {}, fmtBigTokens(bucket.inputTokens)),
+                    h('td', {}, fmtBigTokens(bucket.outputTokens)),
+                    h('td', {}, hitRate(bucket)),
+                    h('td', { title: `${bucket.totalTokens.toLocaleString()} tokens` }, fmtBigTokens(bucket.totalTokens)))
+                })))),
+          ]
+        }
+
+        return h('div', { className: 'wb-card wb-ledger' },
+          h('div', { className: 'wb-ledger-head' },
+            h('div', {},
+              h('h2', { className: 'wb-title', style: { marginBottom: 0 } }, t('ledgerTitle')),
+              h('p', { className: 'wb-ledger-sub' }, t('ledgerHint'))),
+            h('div', { className: 'wb-ledger-head-actions' },
+              ledger.generatedAt && h('span', { className: 'wb-ledger-updated' }, (t('ledgerUpdated')).replace('{t}', new Date(ledger.generatedAt).toLocaleTimeString())),
+              h('div', { className: 'wb-ledger-tabs' },
+                h('button', {
+                  className: `wb-ledger-tab${ledgerView === 'day' ? ' is-active' : ''}`,
+                  onClick: () => setLedgerView('day'),
+                }, t('ledgerDaily')),
+                h('button', {
+                  className: `wb-ledger-tab${ledgerView === 'month' ? ' is-active' : ''}`,
+                  onClick: () => setLedgerView('month'),
+                }, t('ledgerMonthly'))),
+              h('button', { className: 'wb-btn', disabled: ledgerLoading, onClick: () => loadLedger(true) }, ledgerLoading ? '…' : t('ledgerRefresh')))),
+          ledgerError && ledger && h('p', { className: 'wb-desc wb-err' }, ledgerError),
+          body())
+      }
+
       if (loading) return h('div', { className: 'wb-root' }, h('div', { className: 'wb-desc' }, t('loading')))
 
       return h('div', { className: 'wb-root' },
@@ -997,6 +1274,7 @@ window.__ModuleLoader__.load({
           h('h2', { className: 'wb-title' }, t('title')),
           h('p', { className: 'wb-desc' }, t('intro')),
         ),
+        renderLedger(),
         error && h('div', { className: 'wb-card' }, h('div', { className: 'wb-msg wb-err' }, (t('error')).replace('{e}', error))),
 
         wbCard('cn', { name: 'WorkBuddy 国内版', sub: '腾讯 · copilot.tencent.com', hint: t('hintCn'), paymentUrl: 'https://www.workbuddy.cn/pricing' }),
@@ -1134,6 +1412,157 @@ window.__ModuleLoader__.load({
       if (!Number.isFinite(n)) return ''
       if (Number.isInteger(n)) return String(n)
       return n.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
+    }
+
+    /** 大数字缩写（用量总览用）：1.2K / 3.4M / 1.08B。 */
+    function fmtBigTokens(n) {
+      if (!Number.isFinite(n) || n < 0) return '—'
+      if (n < 1000) return String(Math.round(n))
+      const trim = (value) => value.toFixed(2).replace(/\.?0+$/, '')
+      if (n < 1_000_000) return `${trim(n / 1000)}K`
+      if (n < 1_000_000_000) return `${trim(n / 1_000_000)}M`
+      return `${trim(n / 1_000_000_000)}B`
+    }
+
+    /** 本地时区的 YYYY-MM-DD（与后端 usage-ledger 的切日口径一致）。 */
+    function ledgerDateKey(date) {
+      const d = date instanceof Date ? date : new Date(date)
+      const y = d.getFullYear()
+      const m = String(d.getMonth() + 1).padStart(2, '0')
+      const day = String(d.getDate()).padStart(2, '0')
+      return `${y}-${m}-${day}`
+    }
+
+    /**
+     * 把后端账本的 rows 折成「每日 / 每月」桶，并附带按 provider、按模型的分组。
+     * 纯函数，便于单测。
+     */
+    function ledgerBuckets(rows) {
+      const dayMap = new Map()
+      const monthMap = new Map()
+      const blank = () => ({ requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 })
+      const newBucket = (key) => ({ key, ...blank(), byProvider: {}, byModel: {} })
+      const addInto = (target, row) => {
+        target.requests += row.requests ?? 0
+        target.inputTokens += row.inputTokens ?? 0
+        target.outputTokens += row.outputTokens ?? 0
+        target.cacheReadTokens += row.cacheReadTokens ?? 0
+        target.cacheWriteTokens += row.cacheWriteTokens ?? 0
+        target.totalTokens += row.totalTokens ?? 0
+      }
+      const addToBucket = (bucket, row) => {
+        addInto(bucket, row)
+        const provider = row.provider ?? 'unknown'
+        if (!bucket.byProvider[provider]) bucket.byProvider[provider] = blank()
+        addInto(bucket.byProvider[provider], row)
+        const modelKey = `${provider}\u0000${row.model ?? ''}`
+        if (!bucket.byModel[modelKey]) bucket.byModel[modelKey] = { provider, model: row.model ?? '(unknown)', ...blank() }
+        addInto(bucket.byModel[modelKey], row)
+      }
+      const totals = newBucket('total')
+      for (const row of Array.isArray(rows) ? rows : []) {
+        if (!row || typeof row.date !== 'string') continue
+        let day = dayMap.get(row.date)
+        if (!day) { day = newBucket(row.date); dayMap.set(row.date, day) }
+        addToBucket(day, row)
+        const monthKey = row.date.slice(0, 7)
+        let month = monthMap.get(monthKey)
+        if (!month) { month = newBucket(monthKey); monthMap.set(monthKey, month) }
+        addToBucket(month, row)
+        addToBucket(totals, row)
+      }
+      const byKey = (a, b) => a.key.localeCompare(b.key)
+      return {
+        daily: [...dayMap.values()].sort(byKey),
+        monthly: [...monthMap.values()].sort(byKey),
+        totals,
+      }
+    }
+
+    /**
+     * 分布列表（按 Agent）：始终覆盖账本里的全部供应商，不会因为所选时段没用到某个
+     * 供应商就把它藏起来。period 模式下本时段为 0 的供应商仍保留（标记 zero，展示累计值）；
+     * cumulative 模式下直接按累计用量排序。
+     */
+    function ledgerDistProviders(totals, active, scope) {
+      const cumulative = scope === 'cumulative'
+      const all = totals?.byProvider ?? {}
+      const period = active?.byProvider ?? {}
+      const zero = { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }
+      return Object.keys(all)
+        .map((provider) => ({
+          provider,
+          bucket: cumulative ? all[provider] : (period[provider] ?? zero),
+          cum: all[provider],
+          total: cumulative ? (totals?.totalTokens ?? 0) : (active?.totalTokens ?? 0),
+          zero: !cumulative && !period[provider],
+        }))
+        .sort((a, b) => (b.bucket.totalTokens - a.bucket.totalTokens) || (b.cum.totalTokens - a.cum.totalTokens))
+    }
+
+    /** 分布列表（按模型）：不做 Top N 截断；period 模式列出本时段全部模型，cumulative 列出历史全部模型。 */
+    function ledgerDistModels(totals, active, scope) {
+      const source = scope === 'cumulative' ? totals?.byModel : active?.byModel
+      return Object.values(source ?? {}).sort((a, b) => b.totalTokens - a.totalTokens)
+    }
+
+    /** 图表序列：日视图补全最近 14 天，月视图补全最近 12 个月（缺的记 0）。 */
+    function ledgerSeries(buckets, view) {
+      const list = view === 'month' ? buckets.monthly : buckets.daily
+      if (list.length === 0) return []
+      const map = new Map(list.map((b) => [b.key, b]))
+      const series = []
+      if (view === 'month') {
+        const [year, month] = list[list.length - 1].key.split('-').map(Number)
+        for (let i = 11; i >= 0; i -= 1) {
+          const d = new Date(year, month - 1 - i, 1)
+          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+          series.push({ key, totalTokens: map.get(key)?.totalTokens ?? 0 })
+        }
+      } else {
+        const [year, month, day] = list[list.length - 1].key.split('-').map(Number)
+        for (let i = 13; i >= 0; i -= 1) {
+          const d = new Date(year, month - 1, day - i)
+          const key = ledgerDateKey(d)
+          series.push({ key, totalTokens: map.get(key)?.totalTokens ?? 0 })
+        }
+      }
+      return series
+    }
+
+    function ledgerProviderClass(provider) {
+      if (typeof provider === 'string' && provider.startsWith('sub:')) return 'p6'
+      switch (provider) {
+        case 'workbuddy': return 'p0'
+        case 'workbuddy-global': return 'p1'
+        case 'trae-cn': return 'p2'
+        case 'trae-global': return 'p3'
+        case 'qoder-cn': return 'p4'
+        case 'qoder-global': return 'p5'
+        case 'deepseek-account': return 'p7'
+        case 'ccr1': return 'p8'
+        default: return 'p9'
+      }
+    }
+
+    function ledgerProviderLabel(provider, t, subLabels) {
+      if (typeof provider === 'string' && provider.startsWith('sub:')) {
+        const label = subLabels?.get?.(provider)
+        if (label) return label
+      }
+      return providerLabel(provider, t) || String(provider ?? 'unknown')
+    }
+
+    /**
+     * 账本缓存命中率：分母是提示侧总量（未缓存输入 + 缓存读 + 缓存写）。
+     * 不能直接拿 cacheReadTokens / inputTokens：不同上游的 inputTokens 口径不同，
+     * DeepSeek 官方账号的 inputTokens 不含缓存命中，直接相除会算出几千 %。
+     */
+    function ledgerHitRate(bucket) {
+      if (!bucket) return '—'
+      const prompt = (bucket.inputTokens ?? 0) + (bucket.cacheReadTokens ?? 0) + (bucket.cacheWriteTokens ?? 0)
+      const pct = fmtHitPercent(bucket.cacheReadTokens ?? 0, prompt)
+      return pct === null ? '—' : `${pct}%`
     }
 
     /**
@@ -1300,6 +1729,7 @@ window.__ModuleLoader__.load({
         case 'trae-global': return 'TRAE (国际)'
         case 'qoder-cn': return 'Qoder (国内)'
         case 'qoder-global': return 'Qoder (国际)'
+        case 'deepseek-account': return 'DeepSeek 官方'
         default: return typeof provider === 'string' && provider.startsWith('sub:') ? t('qpSub') : ''
       }
     }
@@ -1435,7 +1865,7 @@ window.__ModuleLoader__.load({
     exports.inject = inject
     exports.name = 'workbuddy'
     // 只给单测用：client 侧没法 import lib，纯逻辑只能从这里取出来验。
-    exports.__test__ = { costSegments, turnTailOf, isOurProvider, fmtHitPercent, providerLabel, quotaPillSegments }
+    exports.__test__ = { costSegments, turnTailOf, isOurProvider, fmtHitPercent, providerLabel, quotaPillSegments, fmtBigTokens, ledgerDateKey, ledgerBuckets, ledgerSeries, ledgerProviderClass, ledgerProviderLabel, ledgerHitRate, ledgerDistProviders, ledgerDistModels }
     return module.exports
   },
 })

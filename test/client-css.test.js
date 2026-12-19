@@ -69,6 +69,10 @@ const KNOWN_TOKENS = new Set([
   '--dsw-alias-state-warn-tertiary',
   '--dsw-alias-state-error-primary',
   '--dsw-alias-state-error-secondary',
+  // 图表 / 供应商配色（design-platform.css 里真实定义，已逐条核对）
+  '--dsw-alias-state-business-primary',
+  '--dsw-alias-state-done-primary',
+  '--dsw-alias-state-idle-primary',
 ])
 
 /** 历史上踩过的坑：这些名字在 dsh 里根本不存在。 */
