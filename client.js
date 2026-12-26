@@ -157,6 +157,7 @@ window.__ModuleLoader__.load({
         catHintPublic: '市面上已经公开发布、当前通道可以直接用的型号。',
         catHintLegacy: '早已发布、被新版本取代的老型号，部分账号仍可见。',
         catHintAlias: '不是具体模型，而是让服务端自动挑模型的模式入口。',
+        multiplierFree: '免费',
         modelsFallback: '上游目录暂时不可用，下面是兜底目录。',
         tcQuota: '额度',
         tcRemain: '余 {v}',
@@ -305,6 +306,7 @@ window.__ModuleLoader__.load({
         catHintPublic: 'Already publicly released and usable on this channel.',
         catHintLegacy: 'Old versions superseded by newer ones, still visible on some accounts.',
         catHintAlias: 'Not a concrete model — a mode entry that lets the server pick one.',
+        multiplierFree: 'Free',
         modelsFallback: 'Upstream catalog is unavailable; showing the fallback list.',
         tcQuota: 'Quota',
         tcRemain: '{v} left',
@@ -449,6 +451,7 @@ window.__ModuleLoader__.load({
       .wb-model-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(175px,1fr)); gap:6px; padding:8px 0 2px; }
       .wb-model-chip { display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:11px; padding:5px 8px; border-radius:var(--dsw-radius-sm, 8px); border:1px solid var(--dsw-alias-border-l3); color:var(--dsw-alias-label-secondary); overflow:hidden; }
       .wb-model-chip-id { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+      .wb-model-chip-mult { flex:none; font-size:10px; color:var(--dsw-alias-label-tertiary); font-variant-numeric:tabular-nums; }
       .wb-model-chip.is-legacy { color:var(--dsw-alias-label-tertiary); border-style:dashed; }
       .wb-model-chip.is-alias { color:var(--dsw-alias-label-tertiary); }
       .wb-model-group { margin-top:10px; }
@@ -910,13 +913,17 @@ window.__ModuleLoader__.load({
       const modelChip = (m) => {
         const item = typeof m === 'string' ? { id: m, name: m, category: 'public' } : m
         const category = item?.category ?? 'public'
-        const titleParts = [item.id, item.name && item.name !== item.id ? item.name : ''].filter(Boolean)
+        const multiplier = typeof item?.multiplier === 'number' ? item.multiplier : undefined
+        const multText = multiplier === undefined ? '' : (multiplier === 0 ? t('multiplierFree') : fmtMultiplier(multiplier))
+        const titleParts = [item.id, item.name && item.name !== item.id ? item.name : '', multText].filter(Boolean)
         const cls = category === 'legacy' ? ' is-legacy' : category === 'alias' ? ' is-alias' : ''
         return h('span', {
           key: item.id,
           className: `wb-model-chip${cls}`,
           title: titleParts.join(' · '),
-        }, h('span', { className: 'wb-model-chip-id' }, item.id))
+        },
+          h('span', { className: 'wb-model-chip-id' }, item.id),
+          multText && h('span', { className: 'wb-model-chip-mult' }, multText))
       }
 
       // 模型按三分类分组渲染：正式 / 旧版 / 别名，避免把老版本和路由入口混在可用列表里。
@@ -1424,6 +1431,13 @@ window.__ModuleLoader__.load({
       return `${trim(n / 1_000_000_000)}B`
     }
 
+    /** 上游倍率 → 展示文本（4.34 → '4.34x'，1 → '1x'）；0 由调用方显示「免费」。 */
+    function fmtMultiplier(multiplier) {
+      const n = Number(multiplier)
+      if (!Number.isFinite(n) || n < 0) return ''
+      return `${String(Number(n.toFixed(4)))}x`
+    }
+
     /** 本地时区的 YYYY-MM-DD（与后端 usage-ledger 的切日口径一致）。 */
     function ledgerDateKey(date) {
       const d = date instanceof Date ? date : new Date(date)
@@ -1865,7 +1879,7 @@ window.__ModuleLoader__.load({
     exports.inject = inject
     exports.name = 'workbuddy'
     // 只给单测用：client 侧没法 import lib，纯逻辑只能从这里取出来验。
-    exports.__test__ = { costSegments, turnTailOf, isOurProvider, fmtHitPercent, providerLabel, quotaPillSegments, fmtBigTokens, ledgerDateKey, ledgerBuckets, ledgerSeries, ledgerProviderClass, ledgerProviderLabel, ledgerHitRate, ledgerDistProviders, ledgerDistModels }
+    exports.__test__ = { costSegments, turnTailOf, isOurProvider, fmtHitPercent, providerLabel, quotaPillSegments, fmtBigTokens, fmtMultiplier, ledgerDateKey, ledgerBuckets, ledgerSeries, ledgerProviderClass, ledgerProviderLabel, ledgerHitRate, ledgerDistProviders, ledgerDistModels }
     return module.exports
   },
 })

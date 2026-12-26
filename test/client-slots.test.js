@@ -447,3 +447,13 @@ test('用量总览：缓存命中率按提示侧总量计算，官方账号不�
   assert.equal(ledgerHitRate({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }), '—')
   assert.equal(ledgerHitRate(null), '—')
 })
+
+test('模型倍率展示：fmtMultiplier 去掉尾零', () => {
+  const { fmtMultiplier } = loadBundle().__test__
+  assert.equal(fmtMultiplier(4.34), '4.34x')
+  assert.equal(fmtMultiplier(0.07), '0.07x')
+  assert.equal(fmtMultiplier(1), '1x')
+  assert.equal(fmtMultiplier(2.5), '2.5x')
+  assert.equal(fmtMultiplier(Number.NaN), '')
+  assert.equal(fmtMultiplier(-1), '')
+})

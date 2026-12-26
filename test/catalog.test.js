@@ -285,3 +285,29 @@ test('fetchModels：保留上游 reasoning 元数据（多档 / 固定档 / 无�
     assert.equal(byId['glm-4.6'].reasoning, undefined)
   } finally { restore(); clearModelCache() }
 })
+
+test('fetchModels：保留上游 credits 倍率（x4.34 / x0.29 credits / x0.00），缺字段不伪造', async () => {
+  clearModelCache()
+  const body = {
+    code: 0,
+    data: {
+      models: [
+        { id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', credits: 'x4.34', maxInputTokens: 1000000, maxOutputTokens: 64000 },
+        { id: 'hy4std', name: 'Hy4', credits: 'x0.29 credits', maxInputTokens: 960000, maxOutputTokens: 64000 },
+        { id: 'hy4flash-free', name: 'Hy4 flash', credits: 'x0.00', maxInputTokens: 256000, maxOutputTokens: 32000 },
+        { id: 'no-credits', name: 'No credits', maxInputTokens: 131072, maxOutputTokens: 8192 },
+      ],
+      agents: [{ name: 'cli', models: ['gpt-6.3-astra', 'hy4std', 'hy4flash-free', 'no-credits'] }],
+    },
+  }
+  const restore = stubFetch(async () => ({ ok: true, json: async () => body }))
+  try {
+    const models = await fetchModels({ realm: 'global', auth: { accessToken: 'a.b.c' }, force: true })
+    const byId = Object.fromEntries(models.map((m) => [m.id, m]))
+    assert.equal(byId['gpt-6.3-astra'].multiplier, 4.34)
+    assert.equal(byId.hy4std.multiplier, 0.29)
+    assert.equal(byId['hy4flash-free'].multiplier, 0)
+    assert.equal(byId['no-credits'].multiplier, undefined)
+    assert.equal('multiplier' in byId['no-credits'], false)
+  } finally { restore(); clearModelCache() }
+})

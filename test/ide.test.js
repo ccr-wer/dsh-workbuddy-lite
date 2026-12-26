@@ -1087,3 +1087,53 @@ test('Qoder 异步构造：解析器降级返回 null 时，槽位就地变文�
   assert.ok(!JSON.stringify(req).includes('"url":""'))
   assert.ok(!JSON.stringify(req).includes('"url":null'))
 })
+
+test('Qoder 模型解析保留上游 price_factor 倍率（is_free 回退 0）', () => {
+  const models = parseQoderModels({
+    chat: [
+      { key: 'qmodel_latest', display_name: 'Qwen4-Max', price_factor: 0.4 },
+      { key: 'kmodel_latest', display_name: 'Claude-Latest', price_factor: 1 },
+      { key: 'free-model', display_name: 'Free', is_free: true },
+      { key: 'no-factor', display_name: 'NoFactor' },
+    ],
+  })
+  const byId = (id) => models.find((m) => m.id === id)
+  assert.equal(byId('qmodel_latest').multiplier, 0.4)
+  assert.equal(byId('kmodel_latest').multiplier, 1)
+  assert.equal(byId('free-model').multiplier, 0)
+  assert.equal(byId('no-factor').multiplier, undefined)
+})
+
+test('TRAE 模型解析保留上游倍率（display_contact_config.consumption_rate.data.rate）', () => {
+  const models = parseTraeModels({
+    config_info_list: [
+      {
+        config_source: 1,
+        config_name: 'deepseek-v4.1-flash',
+        display_config: { display_name: 'DeepSeek-V4.1-Flash' },
+        display_contact_config: JSON.stringify({
+          consumption_rate: { enable: true, data: { rate: 0.06 } },
+          activity_discount: { enable: true, data: { current: { before_consumption_rate: 0.12, consumption_rate: 0.06, discount: 50 } } },
+        }),
+      },
+      {
+        config_source: 1,
+        config_name: 'kimi-k3.1-pro-highspeed',
+        display_config: { display_name: 'Kimi-K3.1-Pro-Highspeed' },
+        display_contact_config: JSON.stringify({ consumption_rate: { enable: true, data: { rate: 1.91 } } }),
+      },
+      {
+        config_source: 1,
+        config_name: 'qwen4-max',
+        display_config: { display_name: 'Qwen4-Max' },
+        display_contact_config: JSON.stringify({ consumption_rate: { enable: true, data: {} } }),
+      },
+      { config_source: 1, config_name: 'no-contact', display_config: { display_name: 'NoContact' } },
+    ],
+  })
+  const byId = (id) => models.find((m) => m.id === id)
+  assert.equal(byId('deepseek-v4.1-flash').multiplier, 0.06)
+  assert.equal(byId('kimi-k3.1-pro-highspeed').multiplier, 1.91)
+  assert.equal(byId('qwen4-max').multiplier, undefined)
+  assert.equal(byId('no-contact').multiplier, undefined)
+})
