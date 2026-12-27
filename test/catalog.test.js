@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fetchModels, fetchCatalogReport, clearModelCache, FALLBACK_MODELS } from '../lib/catalog.js'
+import { fetchModels, fetchCatalogReport, clearModelCache, inspectModelsData, activePromotionMap, FALLBACK_MODELS } from '../lib/catalog.js'
 
 /** 临时替换全局 fetch（fetchModels 直接用全局 fetch，不接受注入）。 */
 function stubFetch(fn) {
@@ -310,4 +310,96 @@ test('fetchModels：保留上游 credits 倍率（x4.34 / x0.29 credits / x0.00�
     assert.equal(byId['no-credits'].multiplier, undefined)
     assert.equal('multiplier' in byId['no-credits'], false)
   } finally { restore(); clearModelCache() }
+})
+
+test('fetchCatalogReport：全量 catalog 保留 CLI 白名单外的模型（含真实窗口与倍率）', async () => {
+  clearModelCache()
+  const body = {
+    code: 0,
+    data: {
+      models: [
+        { id: 'in-cli', name: 'In CLI', maxInputTokens: 200000, maxOutputTokens: 16000 },
+        { id: 'kimi-k3.2-flash-paid', name: 'Kimi-K3.2-Flash', credits: 'x0.10', maxInputTokens: 1000000, maxOutputTokens: 128000, reasoning: { effort: 'high', supportedEfforts: ['low', 'high'] } },
+      ],
+      agents: [{ name: 'cli', models: ['in-cli'] }],
+    },
+  }
+  const restore = stubFetch(async () => ({ ok: true, json: async () => body }))
+  try {
+    const report = await fetchCatalogReport({ realm: 'global', auth: { accessToken: 'a.b.c' }, force: true })
+    assert.deepEqual(report.models.map((m) => m.id), ['in-cli'])
+    const paid = report.catalog.find((m) => m.id === 'kimi-k3.2-flash-paid')
+    assert.ok(paid, '白名单外的模型仍在全量 catalog 里')
+    assert.equal(paid.contextWindow, 1000000)
+    assert.equal(paid.maxTokens, 128000)
+    assert.equal(paid.multiplier, 0.1)
+    assert.deepEqual(paid.reasoning.efforts, ['low', 'high'])
+  } finally { restore(); clearModelCache() }
+})
+
+test('activePromotionMap：只保留生效期内 factor=0 的限时免费活动', () => {
+  const now = Date.parse('2026-12-27T12:00:00+08:00')
+  const data = {
+    modelPromotions: [
+      {
+        id: 'hy4-flash-free-trial-202611', kind: 'discount', enabled: true,
+        modelIds: ['hy4flash-free', 'hy4.1-flash'],
+        discount: { factor: 0, displayMode: 'replace', discountedCredits: '0x' },
+        schedule: { validFrom: '2026-11-16T00:00:00+08:00', validUntil: '2027-02-01T00:00:00+08:00' },
+        hover: { textZh: '11月16日–1月31日，每日赠送免费额度。订阅用户享有更高额度。', textEn: 'Receive a daily free allowance.' },
+        badge: { label: '限时免费', labelEn: 'Free now' },
+      },
+      {
+        id: 'expired', kind: 'discount', enabled: true, modelIds: ['hy4std'],
+        discount: { factor: 0 }, schedule: { validFrom: '2026-01-01T00:00:00+08:00', validUntil: '2026-02-01T00:00:00+08:00' },
+      },
+      {
+        id: 'half', kind: 'discount', enabled: true, modelIds: ['glm-5.4'],
+        discount: { factor: 0.5 }, schedule: { validFrom: '2026-12-01T00:00:00+08:00', validUntil: '2027-01-01T00:00:00+08:00' },
+      },
+      {
+        id: 'disabled', kind: 'discount', enabled: false, modelIds: ['hy4std'],
+        discount: { factor: 0 }, schedule: { validFrom: '2026-12-01T00:00:00+08:00', validUntil: '2027-01-01T00:00:00+08:00' },
+      },
+    ],
+  }
+  const map = activePromotionMap(data, now)
+  assert.deepEqual([...map.keys()].sort(), ['hy4.1-flash', 'hy4flash-free'])
+  const promo = map.get('hy4.1-flash')
+  assert.equal(promo.label, '限时免费')
+  assert.equal(promo.dailyAllowance, true)
+  assert.equal(promo.validUntil, '2027-02-01T00:00:00+08:00')
+  assert.equal(activePromotionMap(data, Date.parse('2027-02-01T00:00:00+08:00')).size, 0)
+})
+
+test('inspectModelsData：限时免费模型带 promotion 与付费兜底倍率', () => {
+  const now = Date.parse('2026-12-27T12:00:00+08:00')
+  const data = {
+    models: [
+      { id: 'hy4.1-flash', name: 'Hy4.1 flash', credits: 'x0.00', maxInputTokens: 960000, maxOutputTokens: 64000 },
+      { id: 'hy4.1-flash-paid', name: 'Hy4.1 flash', credits: 'x0.03', maxInputTokens: 960000, maxOutputTokens: 64000 },
+      { id: 'hy4flash-free', name: 'Hy4 flash', credits: 'x0.00', maxInputTokens: 960000, maxOutputTokens: 64000 },
+      { id: 'hy4flash', name: 'Hy4 flash', credits: 'x0.03', maxInputTokens: 960000, maxOutputTokens: 64000 },
+      { id: 'glm-5.4', name: 'GLM-5.4', credits: 'x0.78', maxInputTokens: 200000, maxOutputTokens: 16000 },
+    ],
+    agents: [{ name: 'cli', models: ['hy4.1-flash', 'hy4.1-flash-paid', 'hy4flash-free', 'hy4flash', 'glm-5.4'] }],
+    modelPromotions: [
+      {
+        id: 'hy4-flash-free-trial-202611', kind: 'discount', enabled: true,
+        modelIds: ['hy4flash-free', 'hy4.1-flash'],
+        discount: { factor: 0, displayMode: 'replace' },
+        schedule: { validFrom: '2026-11-16T00:00:00+08:00', validUntil: '2027-02-01T00:00:00+08:00' },
+        hover: { textZh: '每日赠送免费额度。订阅用户享有更高额度。', textEn: 'Receive a daily free allowance.' },
+        badge: { label: '限时免费', labelEn: 'Free now' },
+      },
+    ],
+  }
+  const { catalog } = inspectModelsData(data, { now })
+  const byId = Object.fromEntries(catalog.map((m) => [m.id, m]))
+  assert.equal(byId['hy4.1-flash'].multiplier, 0)
+  assert.equal(byId['hy4.1-flash'].promotion.label, '限时免费')
+  assert.equal(byId['hy4.1-flash'].promotion.fallbackMultiplier, 0.03)
+  assert.equal(byId['hy4flash-free'].promotion.fallbackMultiplier, 0.03)
+  assert.equal(byId['glm-5.4'].promotion, undefined)
+  assert.equal(byId['hy4.1-flash-paid'].promotion, undefined)
 })

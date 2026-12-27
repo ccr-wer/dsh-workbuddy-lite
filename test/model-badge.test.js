@@ -34,3 +34,10 @@ test('modelBadge：倍率 → DSH LlmModelBadge，0 显示免费', () => {
   assert.equal(modelBadge(undefined), undefined)
   assert.equal(modelBadge(''), undefined)
 })
+
+test('modelBadge：限时免费活动显示「限免」，不冒充永久免费', () => {
+  const promo = { id: 'hy4-flash-free-trial', label: '限时免费', dailyAllowance: true }
+  assert.deepEqual(modelBadge(0, promo), { text: { en: 'Free now', zh: '限免' }, tone: 'success' })
+  assert.deepEqual(modelBadge(0, null), { text: { en: 'Free', zh: '免费' }, tone: 'success' })
+  assert.deepEqual(modelBadge(0.03, promo), { text: '0.03x', tone: 'neutral' })
+})

@@ -158,6 +158,8 @@ window.__ModuleLoader__.load({
         catHintLegacy: '早已发布、被新版本取代的老型号，部分账号仍可见。',
         catHintAlias: '不是具体模型，而是让服务端自动挑模型的模式入口。',
         multiplierFree: '免费',
+        multiplierFreeNow: '限免',
+        promoFallback: '超出每日免费额度后按 {m} 计费',
         modelsFallback: '上游目录暂时不可用，下面是兜底目录。',
         tcQuota: '额度',
         tcRemain: '余 {v}',
@@ -307,6 +309,8 @@ window.__ModuleLoader__.load({
         catHintLegacy: 'Old versions superseded by newer ones, still visible on some accounts.',
         catHintAlias: 'Not a concrete model — a mode entry that lets the server pick one.',
         multiplierFree: 'Free',
+        multiplierFreeNow: 'Free now',
+        promoFallback: 'After the daily free allowance: {m}',
         modelsFallback: 'Upstream catalog is unavailable; showing the fallback list.',
         tcQuota: 'Quota',
         tcRemain: '{v} left',
@@ -452,6 +456,7 @@ window.__ModuleLoader__.load({
       .wb-model-chip { display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:11px; padding:5px 8px; border-radius:var(--dsw-radius-sm, 8px); border:1px solid var(--dsw-alias-border-l3); color:var(--dsw-alias-label-secondary); overflow:hidden; }
       .wb-model-chip-id { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
       .wb-model-chip-mult { flex:none; font-size:10px; color:var(--dsw-alias-label-tertiary); font-variant-numeric:tabular-nums; }
+      .wb-model-chip-mult.is-free { color:var(--dsw-alias-state-success-primary); }
       .wb-model-chip.is-legacy { color:var(--dsw-alias-label-tertiary); border-style:dashed; }
       .wb-model-chip.is-alias { color:var(--dsw-alias-label-tertiary); }
       .wb-model-group { margin-top:10px; }
@@ -914,16 +919,23 @@ window.__ModuleLoader__.load({
         const item = typeof m === 'string' ? { id: m, name: m, category: 'public' } : m
         const category = item?.category ?? 'public'
         const multiplier = typeof item?.multiplier === 'number' ? item.multiplier : undefined
-        const multText = multiplier === undefined ? '' : (multiplier === 0 ? t('multiplierFree') : fmtMultiplier(multiplier))
+        const promo = item?.promotion && typeof item.promotion === 'object' ? item.promotion : null
+        // 0 倍率有两种：真免费 / 限时免费活动（每日送额度，超出按付费倍率扣）。
+        const multText = multiplier === undefined ? ''
+          : multiplier === 0 ? t(promo ? 'multiplierFreeNow' : 'multiplierFree')
+            : fmtMultiplier(multiplier)
         const titleParts = [item.id, item.name && item.name !== item.id ? item.name : '', multText].filter(Boolean)
+        if (promo?.note) titleParts.push(promo.note)
+        if (promo?.fallbackMultiplier) titleParts.push(t('promoFallback').replace('{m}', `${fmtMultiplier(promo.fallbackMultiplier)}x`))
         const cls = category === 'legacy' ? ' is-legacy' : category === 'alias' ? ' is-alias' : ''
+        const freeCls = multiplier === 0 ? ' is-free' : ''
         return h('span', {
           key: item.id,
           className: `wb-model-chip${cls}`,
           title: titleParts.join(' · '),
         },
           h('span', { className: 'wb-model-chip-id' }, item.id),
-          multText && h('span', { className: 'wb-model-chip-mult' }, multText))
+          multText && h('span', { className: `wb-model-chip-mult${freeCls}` }, multText))
       }
 
       // 模型按三分类分组渲染：正式 / 旧版 / 别名，避免把老版本和路由入口混在可用列表里。

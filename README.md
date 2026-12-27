@@ -70,10 +70,11 @@
   - WorkBuddy：`reasoning` 元数据（多档模型如 `low/high/max`；单档模型不暴露空菜单）
   - Qoder：`thinking_config.enabled.efforts`（含 `is_reasoning:false` 但带档位的模型）
   - TRAE：`reasoning_effort_config.support_thinking`（目前 MiniMax-M4 / M4-Highspeed / M3.1-Flash 三档，请求透传 `reasoning_effort`）
-- **模型倍率（随上游目录同步）**：读取上游模型目录里的倍率字段，在模型选择器里以 dsh 原生 badge 显示在模型名旁，设置页模型清单右侧同样显示；免费模型标「免费」：
+- **模型倍率（随上游目录同步）**：读取上游模型目录里的倍率字段，在模型选择器里以 dsh 原生 badge 显示在模型名旁，设置页模型清单右侧同样显示；免费模型标「免费」，限时免费活动标「限免」：
   - WorkBuddy：目录 `credits`（如 `x4.34`、`x0.29 credits`、`x0.00`）
   - Qoder：目录 `price_factor`（如 `0.3`、`1`、`2`），`is_free` 回退为 0
   - TRAE：目录 `display_contact_config.consumption_rate.data.rate`（如 `0.2`、`0.06`、`1.91`，活动折扣已计入）
+  - 限时免费（WorkBuddy `modelPromotions` 里生效中的 `factor=0` 活动）：目录把倍率替换成 `0x`，但活动可能只是「每日赠送免费额度」（如 hy4.1-flash / hy4flash-free），用超后按同款付费通道的倍率扣积分。这类模型标「限免」而不是「免费」，设置页悬浮提示会显示活动说明与超额后的付费倍率
   - 倍率跟随模型目录缓存（10 分钟）与「刷新模型」一起更新，不额外发请求
 
 **错误提示**
