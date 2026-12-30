@@ -77,6 +77,10 @@
   - 限时免费（WorkBuddy `modelPromotions` 里生效中的 `factor=0` 活动）：目录把倍率替换成 `0x`，但活动可能只是「每日赠送免费额度」（如 hy4.1-flash / hy4flash-free），用超后按同款付费通道的倍率扣积分。这类模型标「限免」而不是「免费」，设置页悬浮提示会显示活动说明与超额后的付费倍率
   - 倍率跟随模型目录缓存（10 分钟）与「刷新模型」一起更新，不额外发请求
 
+**压缩摘要降级**
+- 压缩 / 摘要请求固定走 `deepseek-account / deepseek-flash`（1M 窗口、独立额度）。插件在 `llm/stream` 上挂了一层 `global` 守卫：对摘要流每个 chunk（含 `block-end.block` / `usage` 等）做深度无损 JSON 净化（`NaN` / `Infinity` / `-0` / `undefined` 字段 / 非 plain 对象 / symbol 键 / 数组多余键 / 循环引用全部消除），保证 `compaction/summary` 事件能无损写入，不再报 `Compaction did not finish cleanly`；Flash 摘要一旦失败（上游 500 / 空响应 / 无可见文本），自动降级到 `deepseek-v4-pro` 重试一次，最多一次、不递归；此外在 `session.append` 写入 `compaction/summary` 前加了一道无损 JSON 预检兜底，万一非流字段带脏值也会洗净后再落盘，并把具体脏字段路径追加到系统临时目录 `dsh-workbuddy-compaction.log` 便于定位根因；同时自动把压缩请求里非法的 `maxTokens`（DSH `fittedOutputCap` 在部分输入下会算出 `NaN`，导致上游收到 `max_tokens: null` 而流异常空跑）修正为 65536
+- 可通过 `compactionFallbackProvider` / `compactionFallbackModel` 配置项改降级目标（默认 `deepseek-account` / `deepseek-v4-pro`）
+
 **错误提示**
 - 额度、上下文、网络三类失败分开讲：`HTTP 429` 是额度窗口用完，`HTTP 400 + context length` 是上下文超限，`fetch failed` 一律是传输层没连上（代理 / DNS / 超时），不会混成一句看不懂的报错
 - 传输层抖动（连接重置、各类超时、socket 断开）自动重试一次，重试发生在还没有产出任何 token 之前，不会重复输出
