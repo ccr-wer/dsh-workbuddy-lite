@@ -8,7 +8,7 @@
 | ChatGPT / Codex | 订阅账号，设置页一键登录或导入 CLI 凭据 | `chatgpt.com/backend-api/codex` |
 | Claude Pro / Max | 订阅账号，同上 | `api.anthropic.com/v1/messages` |
 | Antigravity（反重力） | Google 账号一键登录（Gemini CLI 停服后的继任者）；模型清单按账号真实权限拉取 | `daily-cloudcode-pa.googleapis.com/v1internal` |
-| TRAE 国内版 / 国际版 | 复用桌面端已登录的账号（只读） | SOLO 网关 |
+| TRAE 国内版 / 国际版 | 复用桌面端已登录的账号（只读） | 国内版 agent-v3 `create_agent_task` / 国际版 SOLO 网关 |
 | Qoder 国内网关 / qoder.com 账号 | 设置页设备授权登录，或读桌面端登录态 | Qoder COSY 网关 |
 
 不需要 API Key、不需要中转进程——插件直接实现 dsh 的 `LlmAdapter`，登录后模型直接出现在模型选择器里，导入即热更新。本项目只面向已有合法账号/订阅的用户，请遵守各服务条款。
@@ -32,7 +32,9 @@
 - 主机别名是实测值：TRAE CN = `trae-api-cn.mchost.guru`，Global = `core-normal.traeapi.us`；Qoder 国内网关 = `gateway.qoder.com.cn`，qoder.com 账号 = `center.qoder.sh`
 - 账号能用什么型号完全由上游目录决定；额度不足 / 订阅过期会在报错里直接说明，不会静默返回空内容
 - Qoder Agent 工具：dsh 的扁平工具定义会统一包成 OpenAI `type: function` 形状；`tool_choice` 只保留 function 语义，避免上游 `only function tools are supported`
+- **TRAE 国内版新通道（2026-12-26 起）**：旧端点 `/api/agent/v3/llm_utils_chat` 对普通 SOLO 请求恒返 `403 {"code":4011,"message":"access_rejected [U002]"}`，国内版已切到官方桌面端的 `/api/agent/v3/create_agent_task`：请求体 AES-256-GCM 加密（`X-Request-Pin` / `X-Requested-At`）、带 `X-Helios` / `X-Medusa` 准入头、客户端工具声明为 `client` MCP server 且 `available_tool_list` 不少于 16 项；流式解析 `thought` / `tool_call`（拆 `run_mcp` 包装）/ `token_usage` / `turn_completion`。国际版暂仍走旧协议
 - TRAE Agent 工具：dsh block 消息、system 提示与扁平工具都会先归一；工具参数按 TRAE 要求字符串化，工具调用结束帧使用 dsh 的 `tool-calls`，流内错误使用 `reason.failure`
+- TRAE agent-v3 把对话拍平成 JSON Lines prompt（system 单独作为 `custom_agent_prompt`），工具调用 / 工具结果保留 id 与参数；图片无法随该通道发送，降级为一行文本占位
 - TRAE 只接受 `text` block：`reasoning`、`image`、`tool-addition` / `tool-removal` 等 dsh 私有 block 一律不原样透传（任何一个都会让上游回 `4001 param invalid`）；图片降级成一行文本占位，思考过程直接丢弃
 - TRAE 的 token 用量会归一成 dsh 的 `inputTokens` / `outputTokens`（上游是 `prompt_tokens` / `completion_tokens`）。原样透传会让 dsh 的 token 投影算出 `NaN`，整条会话变成「历史加载失败：received NaN」
 - 所有 adapter 在注册处统一套了一层 usage 兜底（`lib/usage-guard.js`）：不管上游给驼峰还是蛇形字段、给 `NaN` / `Infinity` / 负数 / 字符串 / 空值，出门前一定被规整成非负整数，认不出来的整条丢弃。`stream()` 和 `prepareCall()` 两条路径都覆盖，以后新接上游不会重踩这个坑
